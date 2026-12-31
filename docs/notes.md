@@ -25,3 +25,17 @@ Scored on games left out, log loss, lower is better.
   zoom solved for one shot make up for each other's errors.
 - A network trained on clips alone: 0.675, against 0.650 for a straight-line model. Trained on tracked
   threes first, the same network gets 0.631.
+
+## What did help
+
+Ranking score 0.3 s before the rim on games left out (0.5 is a coin flip):
+
+| | score |
+|---|---|
+| Straight-line model, as in the first version | 0.722 |
+| Trained on tracked threes first | 0.745 |
+| and the ball lined up with the rim seen in the same moment | 0.783 |
+| and both, with more clips | 0.800 |
+
+The camera pose drifts by a pixel or two. That moved the ball against the rim by about 5 cm, which is
+as much as the gap between a make and a miss. Lining every frame up with the rim it shows takes it out.
