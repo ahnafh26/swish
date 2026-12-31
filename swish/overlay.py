@@ -5,7 +5,7 @@ import numpy as np
 from . import camera as cam
 
 WHITE, GREY, DARK = (255, 255, 255), (170, 170, 170), (24, 20, 18)
-COLOR = {"IN": (96, 200, 60), "OUT": (70, 70, 235), "TOO CLOSE": (40, 180, 245)}
+COLOR = {"IN": (96, 200, 60), "OUT": (70, 70, 235)}
 PANEL = 24, 540, 372, 158     # x, y, width, height
 FONT = cv2.FONT_HERSHEY_DUPLEX
 
@@ -65,13 +65,14 @@ def _same(a, b):
 
 
 def alert(img, hint):
-    """The first frame or two after the ball leaves the hand."""
+    """The first frame or two after the ball leaves the hand: only the usual chance."""
     x, y, w, h = PANEL
     box(img, (x, y), (x + w, y + h), DARK)
     far = f"{hint['dist'] / 0.3048:.0f} FT SHOT" if hint["dist"] else "SHOT"
     text(img, far, (x + 14, y + 26), 0.55, GREY)
-    text(img, f"{100 * hint['p']:.0f}%", (x + 14, y + 92), 1.7, WHITE, 2)
-    text(img, "usual from there", (x + 150, y + 90), 0.5, GREY)
+    text(img, "RELEASED", (x + 204, y + 26), 0.45, GREY)
+    text(img, f"{100 * hint['p']:.0f}%", (x + 14, y + 100), 2.0, WHITE, 3)
+    text(img, "usual from there", (x + 204, y + 96), 0.5, GREY)
     _bar(img, hint["p"])
 
 
@@ -81,26 +82,31 @@ def _bar(img, p):
     cv2.rectangle(img, (x, y), (x + int(w * p), y + 14), COLOR["IN"] if p >= 0.5 else COLOR["OUT"], -1)
 
 
+def _faded(color):
+    return tuple(int(0.45 * c + 0.55 * 110) for c in color)
+
+
 def panel(img, shot):
-    """The live chance, the call once it is locked, and what happened."""
+    """IN or OUT in big letters: faded while it can still change, solid once locked."""
     x, y, w, h = PANEL
     box(img, (x, y), (x + w, y + h), DARK)
     lock, last = shot.calls.get("lock"), shot.log[-1]
     a, b = x + 14, x + 204
     text(img, f"{shot.dist / 0.3048:.0f} FT SHOT", (a, y + 26), 0.55, GREY)
-    text(img, "CHANCE" if last["t"] <= shot.arrival else "ON THE RIM", (a, y + 54), 0.45, GREY)
-    text(img, f"{100 * last['p']:.0f}%", (a, y + 96), 1.3, WHITE, 2)
     if lock:
-        text(img, f"CALLED {lock['left']:.1f}s EARLY", (b, y + 26), 0.45, GREY)
-        text(img, lock["call"], (b, y + 66), 1.2, COLOR[lock["call"]], 2)
-    elif last["t"] > shot.arrival:
-        text(img, "NO CALL", (b, y + 60), 0.7, GREY)
+        text(img, f"LOCKED {max(lock['left'], 0):.1f}s EARLY", (b, y + 26), 0.45, GREY)
+        text(img, lock["call"], (a, y + 100), 2.0, COLOR[lock["call"]], 4)
     else:
-        text(img, "NOT SURE YET", (b, y + 60), 0.6, GREY)
-    if shot.seen_made is not None:
+        lean = "IN" if last["p"] >= 0.5 else "OUT"
+        text(img, "FIRST READ", (b, y + 26), 0.45, GREY)
+        text(img, lean + "?", (a, y + 100), 2.0, _faded(COLOR[lean]), 2)
+    if shot.seen_made is None:
+        text(img, f"{100 * last['p']:.0f}%", (b, y + 74), 1.0, WHITE, 2)
+        text(img, "to go in" if last["t"] <= shot.arrival else "on the rim", (b, y + 100), 0.5, GREY)
+    else:
         went = "IN" if shot.seen_made else "OUT"
-        text(img, "IT WENT", (b, y + 100), 0.45, GREY)
-        text(img, went, (b + 70, y + 102), 0.7, COLOR[went], 2)
+        text(img, "IT WENT", (b, y + 62), 0.45, GREY)
+        text(img, went, (b, y + 100), 1.1, COLOR[went], 2)
     _bar(img, last["p"])
 
 

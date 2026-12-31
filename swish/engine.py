@@ -19,6 +19,7 @@ from .vision import BALL, HOOP, PLAYER, Frame
 RIM = np.array([0.0, 0.0, ph.RIM_Z])
 FAR = 0.13      # seconds of free flight wanted before believing a release
 NEAR = 0.06     # the same when the hands were seen letting go
+LAST = 0.3      # seconds before the rim when a shot is locked whatever the chance
 
 LINE = -0.734, -0.474    # log odds of a three at 7.5 m, and per metre further out
 
@@ -50,10 +51,11 @@ class Shot:
 
 
 class Engine:
-    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None):
-        """bar: call OUT below the first number and IN above the second."""
+    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None, last=LAST):
+        """bar: lock OUT below the first number and IN above the second.
+        last: seconds before the rim by which every shot is locked, None for never."""
         self.prior, self.model, self.sims = prior or Prior(), model, sims
-        self.bar = bar
+        self.bar, self.last = bar, last
         self.result = result
         self.spot = spot                 # sees the hands let go, needs joints
         self.shots, self.hints = [], []
@@ -534,6 +536,7 @@ class Engine:
                 self._refit(s, e)
             else:
                 s.log.append({**s.log[-1], "t": e["t"], "stale": True})
+                self._call(s, {**s.log[-1], "left": s.arrival - e["t"], "flown": t})
                 if e["t"] - s.entries[-1]["t"] > 0.35:      # blocked, tipped or never a shot
                     s.over = s.lost = True
         else:
@@ -572,12 +575,14 @@ class Engine:
         self._call(s, row)
 
     def _call(self, s, row):
-        """Freeze the release call, then lock the live one once it is sure."""
+        """IN or OUT on every reading. The first is kept as the release call, and the
+        call is locked for good once it is sure or the ball is nearly there."""
         lo, hi = self.bar
-        call = "IN" if row["p"] >= hi else "OUT" if row["p"] <= lo else "TOO CLOSE"
-        c = dict(call=call, p=row["p"], t=row["t"], after=row["flown"], left=row["left"])
+        sure = row["p"] >= hi or row["p"] <= lo
+        c = dict(call="IN" if row["p"] >= 0.5 else "OUT", p=row["p"], t=row["t"], after=row["flown"],
+                 left=row["left"], sure=sure)
         s.calls.setdefault("release", c)
-        if call != "TOO CLOSE":
+        if sure or (self.last is not None and row["left"] <= self.last):
             s.calls.setdefault("lock", c)
 
     def _after(self, s, e):

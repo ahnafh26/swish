@@ -36,7 +36,7 @@ def main():
     a.add_argument("--monitor", type=int, default=1)
     a.add_argument("--area", help="x,y,w,h on the screen, instead of dragging")
     a.add_argument("--video", help="play this file instead of watching the screen")
-    a.add_argument("--sure", default="80", choices=["70", "80", "90"], help="how sure to be before calling IN or OUT")
+    a.add_argument("--sure", default="80", choices=["70", "80", "90"], help="how sure to be before locking the call early")
     a.add_argument("--seconds", type=float, help="stop after this long")
     a.add_argument("--hide", action="store_true", help="no window, only print")
     a = a.parse_args()
@@ -63,10 +63,12 @@ def main():
             print(f"{now}  shot, {100 * hint['p']:.0f}% usual from there")
         if s:
             shown = (s, o["t"])
-            if "lock" in s.calls and id(s) not in told:
-                told.add(id(s))
-                c = s.calls["lock"]
-                print(f"{now}  {s.dist / 0.3048:.0f} ft  {c['call']}, {100 * c['p']:.0f}% to go in, {c['left']:.2f}s before the rim")
+            for k, word in (("release", "first read"), ("lock", "LOCKED")):
+                if k in s.calls and (id(s), k) not in told:
+                    told.add((id(s), k))
+                    c = s.calls[k]
+                    print(f"{now}  {s.dist / 0.3048:.0f} ft  {word} {c['call']}, {100 * c['p']:.0f}% to go in, "
+                          f"{c['after']:.2f}s after release, {c['left']:.2f}s before the rim")
         if not a.hide:
             img = o["img"].copy()
             overlay.draw(img, o["frame"], s, o["hint"], o["pose"], o["view"],

@@ -40,7 +40,7 @@ def main():
     a.add_argument("--start", default="0")
     a.add_argument("--end")
     a.add_argument("--out")
-    a.add_argument("--sure", default="80", choices=["70", "80", "90"], help="how sure to be before calling IN or OUT")
+    a.add_argument("--sure", default="80", choices=["70", "80", "90"], help="how sure to be before locking the call early")
     a.add_argument("--cpu", action="store_true", help="run without an NVIDIA GPU (slow)")
     a = a.parse_args()
     src = Path(a.video)
@@ -70,7 +70,7 @@ def main():
             for k, c in s.calls.items():
                 if (id(s), k) not in told:
                     told.add((id(s), k))
-                    print(f"{t:7.2f}s  {s.dist/0.3048:.0f} ft  {k:<8}{c['call']:<10}"
+                    print(f"{t:7.2f}s  {s.dist/0.3048:.0f} ft  {'first read' if k == 'release' else 'LOCKED':<11}{c['call']:<4}"
                           f"p={c['p']:.2f}  {c['after']:.2f}s after release, {c['left']:.2f}s to the rim")
         img = img.copy()
         overlay.draw(img, f, s, eng.hint, eng.pose_now() if s else None, eng.view,
