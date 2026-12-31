@@ -4,7 +4,6 @@ World frame is the rim frame (physics.py). Image is 1280x720. A frame's pose is
 (pan, tilt, log focal); position and roll are shared by the whole clip.
 """
 import numpy as np
-from scipy.optimize import least_squares
 
 from . import fast
 
@@ -78,19 +77,8 @@ def solve_clip(obs, side):
     X, U, D, w = (np.concatenate([o[k] for o in obs]) for k in range(4))
     prior, psd = start(side), np.array([1.0, 4.0, 1.8])
     pose = [_first_pose(prior, *o) for o in obs]
-    x0 = np.concatenate([prior, [0.0], np.ravel(pose)])
-
-    def res(x):
-        p = x[4:].reshape(n, 3)
-        e = ((project(p[fi], x[:3], x[3], X) - U) * D).sum(1) * w
-        return np.concatenate([e, (x[:3] - prior) / psd * 3, [x[3] / 0.01]])
-
-    sp = np.zeros((len(X) + 4, 4 + 3 * n), np.uint8)
-    sp[:, :4] = 1
-    for i in range(n):
-        sp[np.where(fi == i)[0], 4 + 3 * i:7 + 3 * i] = 1
-    x = least_squares(res, x0, jac_sparsity=sp, loss="soft_l1", f_scale=2.0, x_scale="jac",
-                      max_nfev=60).x
+    x = fast.solve_clip(np.concatenate([prior, [0.0], np.ravel(pose)]), fi, X.astype(float), U.astype(float),
+                        D.astype(float), w.astype(float), prior, psd)[0]
     p = x[4:].reshape(n, 3)
     err = np.abs(((project(p[fi], x[:3], x[3], X) - U) * D).sum(1))
     return x[:3], x[3], p, float(np.median(err))
@@ -110,12 +98,9 @@ def _first_pose(C, X, U, D, w):
 
 def solve_pose(C, roll, X, U, D, w, pose0, prior_sd=None, f_scale=2.0):
     """Pose of one frame with the camera position known."""
-    def res(p):
-        e = ((project(np.repeat(p[None], len(X), 0), C, roll, X) - U) * D).sum(1) * w
-        return e if prior_sd is None else np.concatenate([e, (p - pose0) / prior_sd])
-
-    return least_squares(res, pose0, loss="soft_l1", f_scale=f_scale, x_scale=[1e-2, 1e-2, 1e-1],
-                         max_nfev=40).x
+    f = lambda a: np.ascontiguousarray(a, dtype=float)
+    return fast.solve_pose(f(C), float(roll), f(X), f(U), f(D), f(w), f(pose0),
+                           np.full(3, 1e9) if prior_sd is None else f(prior_sd), float(f_scale))
 
 
 def move(prev, a, b, roll):

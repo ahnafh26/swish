@@ -157,3 +157,142 @@ def move(prev, d, b, roll, cx, cy, soft, iters):
         if np.abs(s).max() < 1e-8:
             break
     return x
+
+
+@njit(cache=True)
+def _seen(C, roll, pose, X, out):
+    """Pixels of one world point for one camera."""
+    cp, sp, ct, st = np.cos(pose[0]), np.sin(pose[0]), np.cos(pose[1]), np.sin(pose[1])
+    a, b, c = X[0] - C[0], X[1] - C[1], X[2] - C[2]
+    right = cp * a - sp * b
+    down = -st * sp * a - st * cp * b - ct * c
+    ahead = max(sp * ct * a + cp * ct * b - st * c, 0.1)
+    cr, sr = np.cos(roll), np.sin(roll)
+    f = np.exp(pose[2])
+    out[0] = 640 + f * (cr * right + sr * down) / ahead
+    out[1] = 360 + f * (-sr * right + cr * down) / ahead
+
+
+@njit(cache=True)
+def _clip_errors(x, fi, X, U, D, w, prior, psd, e):
+    uv = np.empty(2)
+    n = len(X)
+    for i in range(n):
+        k = 4 + 3 * fi[i]
+        _seen(x[:3], x[3], x[k:k + 3], X[i], uv)
+        e[i] = ((uv[0] - U[i, 0]) * D[i, 0] + (uv[1] - U[i, 1]) * D[i, 1]) * w[i]
+    for j in range(3):
+        e[n + j] = (x[j] - prior[j]) / psd[j] * 3
+    e[n + 3] = x[3] / 0.01
+    c = 0.0
+    for v in e:
+        c += 8 * (np.sqrt(1 + v * v / 4) - 1)       # soft l1, 2 px
+    return c
+
+
+@njit(cache=True)
+def solve_clip(x, fi, X, U, D, w, prior, psd, iters=60):
+    """Camera position, roll and all poses at once (Levenberg-Marquardt)."""
+    n, m = len(X), len(x)
+    e, e2 = np.empty(n + 4), np.empty(n + 4)
+    J = np.zeros((n, 7))
+    uv, y = np.empty(2), np.empty(7)
+    step = np.array([1e-3, 1e-3, 1e-3, 1e-6, 1e-6, 1e-6, 1e-6])
+    cost, lam = _clip_errors(x, fi, X, U, D, w, prior, psd, e), 1e-3
+    for _ in range(iters):
+        A, g = np.zeros((m, m)), np.zeros(m)
+        for i in range(n):
+            k = 4 + 3 * fi[i]
+            for j in range(4):
+                y[j] = x[j]
+            for j in range(3):
+                y[4 + j] = x[k + j]
+            for j in range(7):
+                keep = y[j]
+                y[j] = keep + step[j]
+                _seen(y[:3], y[3], y[4:7], X[i], uv)
+                v = ((uv[0] - U[i, 0]) * D[i, 0] + (uv[1] - U[i, 1]) * D[i, 1]) * w[i]
+                J[i, j] = (v - e[i]) / step[j]
+                y[j] = keep
+            s = 1 / np.sqrt(1 + e[i] * e[i] / 4)
+            for a in range(7):
+                p = a if a < 4 else k + a - 4
+                g[p] += s * J[i, a] * e[i]
+                for b in range(7):
+                    A[p, b if b < 4 else k + b - 4] += s * J[i, a] * J[i, b]
+        for j in range(4):
+            d = 3 / psd[j] if j < 3 else 100.0
+            s = 1 / np.sqrt(1 + e[n + j] ** 2 / 4)
+            g[j] += s * d * e[n + j]
+            A[j, j] += s * d * d
+        done = False
+        for _ in range(8):
+            B = A.copy()
+            for j in range(m):
+                B[j, j] *= 1 + lam
+                B[j, j] += 1e-9
+            new = x - np.linalg.solve(B, g)
+            c = _clip_errors(new, fi, X, U, D, w, prior, psd, e2)
+            if c < cost:
+                done = cost - c < 1e-7 * cost
+                x, cost, lam = new, c, max(lam / 5, 1e-9)
+                e[:] = e2
+                break
+            lam *= 6
+        else:
+            break
+        if done:
+            break
+    return x, cost
+
+
+@njit(cache=True)
+def _pose_errors(p, C, roll, X, U, D, w, p0, psd, soft, e):
+    uv = np.empty(2)
+    n = len(X)
+    for i in range(n):
+        _seen(C, roll, p, X[i], uv)
+        e[i] = ((uv[0] - U[i, 0]) * D[i, 0] + (uv[1] - U[i, 1]) * D[i, 1]) * w[i]
+    for j in range(3):
+        e[n + j] = (p[j] - p0[j]) / psd[j]
+    c = 0.0
+    for v in e:
+        c += np.sqrt(1 + (v / soft) ** 2) - 1
+    return c
+
+
+@njit(cache=True)
+def solve_pose(C, roll, X, U, D, w, p0, psd, soft, iters=40):
+    """Pan, tilt and log zoom of one frame, camera position known."""
+    n = len(X)
+    p, e, e2, J = p0.copy(), np.empty(n + 3), np.empty(n + 3), np.zeros((n + 3, 3))
+    cost, lam = _pose_errors(p, C, roll, X, U, D, w, p0, psd, soft, e), 1e-3
+    for _ in range(iters):
+        for j in range(3):
+            q = p.copy()
+            q[j] += 1e-6
+            _pose_errors(q, C, roll, X, U, D, w, p0, psd, soft, e2)
+            J[:, j] = (e2 - e) / 1e-6
+        A, g = np.zeros((3, 3)), np.zeros(3)
+        for i in range(n + 3):
+            s = 1 / np.sqrt(1 + (e[i] / soft) ** 2)
+            for a in range(3):
+                g[a] += s * J[i, a] * e[i]
+                for b in range(3):
+                    A[a, b] += s * J[i, a] * J[i, b]
+        done = True
+        for _ in range(8):
+            B = A.copy()
+            for j in range(3):
+                B[j, j] = B[j, j] * (1 + lam) + 1e-9
+            q = p - np.linalg.solve(B, g)
+            c = _pose_errors(q, C, roll, X, U, D, w, p0, psd, soft, e2)
+            if c < cost:
+                done = cost - c < 1e-9 * (cost + 1e-9)
+                p, cost, lam = q, c, max(lam / 5, 1e-9)
+                e[:] = e2
+                break
+            lam *= 6
+        if done:
+            break
+    return p
