@@ -4,15 +4,14 @@ Nothing here looks ahead: a frame's record depends on that frame and the one bef
 """
 from dataclasses import dataclass
 from pathlib import Path
-from queue import Queue
-from threading import Thread
+from queue import Full, Queue
+from threading import Event, Thread
 
 import cv2
 import numpy as np
 
 from .camera import H, W
 from .lines import side_of, snap
-from .nets import Net, load, prepare, unpad
 
 ROOT = Path(__file__).resolve().parent.parent
 BALL, HOOP, PLAYER, REF = range(4)
@@ -34,8 +33,11 @@ class Frame:
 
 class Eyes:
     def __init__(self, models=ROOT / "models", device=0, court_every=6):
-        self.ball = Net(Path(models) / "ball.pt", device, conf=0.08)
-        self.court = Net(Path(models) / "court.pt", device, conf=0.05)
+        from . import nets          # slow to load, and only needed here
+        global load, prepare, unpad
+        load, prepare, unpad = nets.load, nets.prepare, nets.unpad
+        self.ball = nets.Net(Path(models) / "ball.pt", device, conf=0.08)
+        self.court = nets.Net(Path(models) / "court.pt", device, conf=0.05)
         self.device, self.every = device, court_every
         self.reset()
 
@@ -142,21 +144,35 @@ def _nudge(a, b):
 
 def ahead(it, size=16):
     """Run a generator in a thread so decoding does not hold up the GPU."""
-    q, end = Queue(size), object()
+    q, end, stop = Queue(size), object(), Event()
+
+    def put(x):
+        while not stop.is_set():        # whoever was reading may have left
+            try:
+                return q.put(x, timeout=0.2)
+            except Full:
+                pass
 
     def work():
         try:
             for x in it:
-                q.put(x)
-            q.put(end)
+                put(x)
+                if stop.is_set():
+                    return
+            put(end)
         except BaseException as e:      # hand it to the reader
-            q.put(e)
+            put(e)
+        finally:
+            it.close()
 
     Thread(target=work, daemon=True).start()
-    while (x := q.get()) is not end:
-        if isinstance(x, BaseException):
-            raise x
-        yield x
+    try:
+        while (x := q.get()) is not end:
+            if isinstance(x, BaseException):
+                raise x
+            yield x
+    finally:
+        stop.set()
 
 
 def frames(path, start=0.0, end=None):

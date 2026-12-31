@@ -11,6 +11,7 @@ import os
 import pickle
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
@@ -19,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 import cv2  # noqa: E402
 
 from swish.engine import Engine  # noqa: E402
+from swish.result import Result  # noqa: E402
 from swish.vision import H, W, Eyes, ahead, frames  # noqa: E402
 
 OUT = ROOT / "data/cache"
@@ -28,11 +30,12 @@ THREE, BATCH = 5.9, 8
 def look(eyes, path):
     """Frames of one clip, detected in batches."""
     batch = []
-    for t, img in ahead(frames(path)):
-        batch.append((t, img if img.shape[:2] == (H, W) else cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)))
-        if len(batch) == BATCH:
-            yield from done(eyes, batch)
-            batch = []
+    with closing(ahead(frames(path))) as src:
+        for t, img in src:
+            batch.append((t, img if img.shape[:2] == (H, W) else cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)))
+            if len(batch) == BATCH:
+                yield from done(eyes, batch)
+                batch = []
     if batch:
         yield from done(eyes, batch)
 
@@ -44,13 +47,14 @@ def done(eyes, batch):
 
 def cache(eyes, path, out):
     eyes.reset()
-    eng, rec = Engine.load(), []
-    for f in look(eyes, path):
-        rec.append(f)
-        eng.feed(f)
-        s = eng.shots[-1] if eng.shots else None
-        if s and s.dist > THREE and s.seen_made is not None and f.t > s.arrival + 1.5:
-            break
+    eng, rec = Engine(result=Result.load(), sims=20), []
+    with closing(look(eyes, path)) as fs:
+        for f in fs:
+            rec.append(f)
+            eng.feed(f)
+            s = eng.shots[-1] if eng.shots else None
+            if s and s.dist > THREE and s.seen_made is not None and f.t > s.arrival + 1.5:
+                break
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp")
     with open(tmp, "wb") as f:
@@ -65,7 +69,7 @@ if __name__ == "__main__":
     a.add_argument("--part", default="0/1")
     a = a.parse_args()
     k, n = map(int, a.part.split("/"))
-    cv2.setNumThreads(3)
+    cv2.setNumThreads(2)
     count, todo = {}, []
     for r in csv.DictReader(open(ROOT / "clips/shots.csv", encoding="utf8")):
         if r["split"] in a.splits:
