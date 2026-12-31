@@ -1,0 +1,89 @@
+"""Call the shots of a game that is on your screen right now.
+
+    python live.py                      # drag a box around the game, press Enter
+    python live.py --window "Chrome"    # or watch one window
+    python live.py --video game.mp4     # or play a file at normal speed
+
+Keep the swish window off the game itself. Press q to quit.
+"""
+import argparse
+import time
+
+import cv2
+import numpy as np
+
+from swish import overlay
+from swish.live import Live, playing, screen
+from swish.vision import ahead, frames
+
+
+def pick(monitor):
+    """Let the user drag a box around the picture."""
+    img = next(iter(s := screen(monitor)))[1]
+    s.close()
+    k = min(1.0, 1400 / img.shape[1])
+    name = "Drag a box around the game, then press Enter"
+    x, y, w, h = (int(v / k) for v in cv2.selectROI(name, cv2.resize(img, None, fx=k, fy=k), False, False))
+    cv2.destroyWindow(name)
+    if w < 300 or h < 170:
+        raise SystemExit("that box is too small, the game should fill it")
+    return x, y, w, h
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    a.add_argument("--window", help="part of the window title")
+    a.add_argument("--monitor", type=int, default=1)
+    a.add_argument("--area", help="x,y,w,h on the screen, instead of dragging")
+    a.add_argument("--video", help="play this file instead of watching the screen")
+    a.add_argument("--sure", default="80", choices=["70", "80", "90"], help="how sure to be before calling IN or OUT")
+    a.add_argument("--seconds", type=float, help="stop after this long")
+    a.add_argument("--hide", action="store_true", help="no window, only print")
+    a = a.parse_args()
+    cv2.setNumThreads(4)
+    if a.video:
+        live = Live(playing(ahead(frames(a.video))), a.sure, clock=False)
+    else:
+        area = tuple(map(int, a.area.split(","))) if a.area else None if a.window else pick(a.monitor)
+        live = Live(screen(a.monitor, a.window, area), a.sure)
+    print("watching, q in the window to quit")
+    shown, hint, told, t0, black = None, None, set(), time.time(), False
+    while not live.stop.is_set() and not (a.seconds and time.time() - t0 > a.seconds):
+        o = live.latest()
+        if live.dark > 60 and not black:
+            black = True
+            print("the picture is black: this player does not allow its picture to be read")
+        if o is None:
+            if not a.hide and cv2.waitKey(1) == ord("q"):
+                break
+            continue
+        s, now = o["shot"], time.strftime("%H:%M:%S")
+        if o["hint"] and o["hint"] is not hint:
+            hint = o["hint"]
+            print(f"{now}  shot, {100 * hint['p']:.0f}% usual from there")
+        if s:
+            shown = (s, o["t"])
+            if "lock" in s.calls and id(s) not in told:
+                told.add(id(s))
+                c = s.calls["lock"]
+                print(f"{now}  {s.dist / 0.3048:.0f} ft  {c['call']}, {100 * c['p']:.0f}% to go in, {c['left']:.2f}s before the rim")
+        if not a.hide:
+            img = o["img"].copy()
+            overlay.draw(img, o["frame"], s, o["hint"], o["pose"], o["view"],
+                         shown[0] if shown and o["t"] - shown[1] < 2.0 else None)
+            cv2.imshow("swish", img)
+            if cv2.waitKey(1) == ord("q"):
+                break
+    live.stop.set()
+    if live.error:
+        raise live.error
+    n, lag = live.count, np.array(live.lag or [0])
+    print(f"{n['done']} pictures in {time.time() - t0:.0f}s, {n['skipped']} skipped, "
+          f"{1000 * np.median(lag):.0f} ms behind (worst 1%: {1000 * np.quantile(lag, 0.99):.0f} ms)")
+    for s in live.eng.shots:
+        c = s.calls.get("lock")
+        print(f"  {s.dist / 0.3048:3.0f} ft  {c['call'] if c else 'no call':<8} went", {None: "?", True: "IN", False: "OUT"}[s.seen_made])
+
+
+if __name__ == "__main__":
+    main()

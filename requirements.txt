@@ -6,3 +6,4 @@ scipy
 torch
 torchvision
 ultralytics
+windows-capture; sys_platform == 'win32'   # live.py
