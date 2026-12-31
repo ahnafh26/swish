@@ -1,45 +1,57 @@
 """Turns the physics forecast into an honest probability.
 
-The simulator does not know how noisy one camera really is. A small logistic
-model, fitted on training games only, maps its output onto real make rates.
+The simulator does not know how noisy one camera really is. A few small networks,
+trained on tracked NBA threes and then on broadcast clips (scripts/train_call.py),
+map its output onto real make rates.
 """
 import json
 from pathlib import Path
 
 import numpy as np
 
-FILE = Path(__file__).resolve().parent.parent / "models" / "calibration.json"
+FILE = Path(__file__).resolve().parent.parent / "models" / "call.npz"
 
 
 def features(r):
-    """Numbers known at the moment of the call. r is a row of Shot.log."""
+    """Numbers known at the moment of the call. r is a row of Shot.log.
+
+    x runs along the court, which the camera sees well, depth runs away from it,
+    which it does not. off says how much of the shot's own direction is depth.
+    """
     p = np.clip(r["sim"], 0.02, 0.98)
-    x, depth = min(abs(r["x"]), 0.5), min(abs(r["depth"]), 0.6)
-    close = min(max(1.0 - r["left"] / 1.2, 0.0), 1.0)       # 0 at release, 1 at the rim
-    miss = [np.log(p / (1 - p)), x, x * x, depth]
-    return np.array(miss + [m * close for m in miss] + [close, (r["angle"] - 48) / 10, r["dist"] - 7.6])
+    x, d = np.clip(r["x"], -0.8, 0.8), np.clip(r["depth"], -0.8, 0.8)
+    al, ac = np.clip(r["along"], -0.9, 0.9), np.clip(r["across"], -0.4, 0.4)
+    left = min(max(r["left"], 0.0), 1.4)
+    return np.array([np.log(p / (1 - p)), x, abs(x), d, abs(d), al, abs(al), ac, abs(ac), np.hypot(x, d),
+                     r["off"], abs(r["off"]), min(r["sd_along"], 0.5), min(r["sd_across"], 0.3), left, left * left,
+                     (r["angle"] - 47) / 8, r["dist"] - 7.6, min(r["rms"], 3.0), min(r["n"], 40) / 20])
 
 
 class Model:
-    def __init__(self, w, b, mean, sd, bar):
-        self.w, self.b = np.asarray(w, float), float(b)
+    """A few small networks averaged. layers: [(w, b), ...], one slice per network."""
+
+    def __init__(self, layers, mean, sd, bars):
+        self.layers = [(np.asarray(w, float), np.asarray(b, float)) for w, b in layers]
         self.mean, self.sd = np.asarray(mean, float), np.asarray(sd, float)
-        self.bar = tuple(bar)
+        self.bars = {k: tuple(v) for k, v in bars.items()}      # name: (OUT below, IN above)
 
     def __call__(self, row):
-        z = self.b + self.w @ ((features(row) - self.mean) / self.sd)
-        return 1 / (1 + np.exp(-z))
+        x = np.clip((features(row) - self.mean) / self.sd, -5, 5)[None, None]
+        for k, (w, b) in enumerate(self.layers):
+            x = x @ w + b
+            if k < len(self.layers) - 1:
+                x = np.tanh(x)
+        return float(1 / (1 + np.exp(-x.mean())))
 
-    def save(self, path=FILE, **info):
-        d = dict(w=self.w.tolist(), b=self.b, mean=self.mean.tolist(), sd=self.sd.tolist(),
-                 bar=self.bar, **info)
-        Path(path).parent.mkdir(exist_ok=True)
-        Path(path).write_text(json.dumps(d, indent=1))
+    def save(self, path=FILE):
+        d = {f"{n}{k}": v.astype("f4") for k, wb in enumerate(self.layers) for n, v in zip("wb", wb)}
+        np.savez_compressed(path, mean=self.mean, sd=self.sd, bars=json.dumps(self.bars), **d)
 
     @classmethod
     def load(cls, path=FILE):
-        d = json.loads(Path(path).read_text())
-        return cls(d["w"], d["b"], d["mean"], d["sd"], d["bar"])
+        d = np.load(path)
+        n = sum(k.startswith("w") for k in d.files)
+        return cls([(d[f"w{k}"], d[f"b{k}"]) for k in range(n)], d["mean"], d["sd"], json.loads(str(d["bars"])))
 
 
 def fit(X, y, weight, l2=3.0):
