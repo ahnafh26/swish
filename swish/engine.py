@@ -338,7 +338,7 @@ class Engine:
     def _track_back(self, k, box):
         """Follow one player back in time. Also returns how far the ball was
         from their chest and hands on average, in player heights."""
-        es, feet, far = [], [], []
+        es, feet, far, hands = [], [], [], []
         t0 = self.h[k]["t"]
         for j in range(k, max(k - 60, -1), -1):
             g = self.h[j]
@@ -355,7 +355,28 @@ class Engine:
             if g["ball"] is not None:
                 dx, dy = g["ball"][0] - x, g["ball"][1] - (box[1] + 0.25 * tall)
                 far.append(min(np.hypot(dx, 0.5 * dy) / tall, 1.0))
-        return es, feet, float(np.mean(far)) if far else 1.0
+                if t0 - g["t"] < 0.45:
+                    hands.append(self._reach(g, box))
+        hands = [h for h in hands if h is not None]
+        if len(hands) >= 3:             # the shooter's hands were on the ball
+            return es, feet, float(np.median(hands))
+        return es, feet, 0.3 + float(np.mean(far)) if far else 1.3
+
+    @staticmethod
+    def _reach(e, box):
+        """From the ball to the nearer wrist of the player in box, in heights."""
+        q = e["f"].people
+        if q is None or not len(q):
+            return None
+        iou = _iou(box, q)
+        if iou.max() < 0.4:
+            return None
+        w = q[iou.argmax()].reshape(-1)[5:].reshape(17, 3)[9:11]
+        w = w[w[:, 2] > 0.3]
+        if not len(w):
+            return None
+        d = np.hypot(*(w[:, :2] - e["ball"][:2]).T).min()
+        return min(d / (box[3] - box[1]), 1.0)
 
     @staticmethod
     def _players(e):
@@ -587,9 +608,4 @@ def _iou(a, b):
 
 def _rim_time(x):
     """Seconds from release until the ball comes down to rim height."""
-    p, v = x[None, :3], x[None, 3:6]
-    for i in range(240):
-        p, v = ph.step(p, v, 1 / 60, x[6:7])
-        if v[0, 2] < 0 and p[0, 2] < ph.RIM_Z:
-            return (i + 1) / 60
-    return 4.0
+    return ph.fall_time(x[:3], x[3:6], x[6])

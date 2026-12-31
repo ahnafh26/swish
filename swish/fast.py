@@ -62,6 +62,16 @@ def crossing(p0, v0, h, lift, drag, g, z):
 
 
 @njit(cache=True)
+def fall_time(p, v, lift, drag, g, z):
+    p, v = p.copy(), v.copy()
+    for i in range(240):
+        step(p, v, 1 / 60, lift, drag, g)
+        if v[2] < 0 and p[2] < z:
+            return (i + 1) / 60
+    return 4.0
+
+
+@njit(cache=True)
 def bounce(p, v, cx, cy, cz, reach, rest, fric):
     dx, dy, dz = p[0] - cx, p[1] - cy, p[2] - cz
     dist = np.sqrt(dx * dx + dy * dy + dz * dz)

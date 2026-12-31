@@ -61,6 +61,11 @@ def crossing(p0, v0, lift, h=1 / 30):
     return fast.crossing(_own(p0), _own(v0), h, np.asarray(lift, float), DRAG, G, RIM_Z)
 
 
+def fall_time(p, v, lift):
+    """Seconds until one ball comes down to rim height, 4 if it never does."""
+    return fast.fall_time(_own(p), _own(v), float(lift), DRAG, G, RIM_Z)
+
+
 def _own(a):
     return np.ascontiguousarray(a, float)
 
@@ -108,7 +113,7 @@ def _bounce(p, v, c, reach, rest, fric):
 
 def aim(p0, target, angle_deg):
     """Launch velocities from p0 (K,3) that come down through target (K,3)."""
-    p0, target = np.atleast_2d(p0).astype(float), np.atleast_2d(target).astype(float)
+    p0, target = np.atleast_2d(_own(p0)), np.atleast_2d(target).astype(float)
     d = target - p0
     r = np.hypot(d[:, 0], d[:, 1])
     th = np.radians(np.broadcast_to(angle_deg, r.shape))
@@ -125,15 +130,7 @@ def aim(p0, target, angle_deg):
 
 def range_at_height(p0, v0, z):
     """Horizontal distance flown when the ball comes back down to height z."""
-    p, v = p0.copy(), v0.copy()
-    got = np.full(len(p), np.nan)
-    for _ in range(200):
-        q, w = step(p, v, 1 / 60)
-        down = (w[:, 2] < 0) & (q[:, 2] < z) & np.isnan(got)
-        f = np.clip((p[:, 2] - z) / np.maximum(p[:, 2] - q[:, 2], 1e-9), 0, 1)
-        at = p + f[:, None] * (q - p)
-        got = np.where(down, np.hypot(*(at - p0)[:, :2].T), got)
-        p, v = q, w
-        if not np.isnan(got).any():
-            break
-    return np.nan_to_num(got, nan=0.0)
+    lift = np.full(len(p0), LIFT)
+    at = np.concatenate([fast.crossing(p0[i:i + 1], v0[i:i + 1], 1 / 60, lift[i:i + 1], DRAG, G, z[i])
+                         for i in range(len(p0))])
+    return np.hypot(*(at - p0[:, :2]).T)

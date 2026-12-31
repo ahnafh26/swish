@@ -24,6 +24,7 @@ class Frame:
     flow: tuple = None                      # background points (prev, now)
     cut: bool = False
     lines: tuple = None                     # painted lines, on some frames (see lines.py)
+    people: np.ndarray = None               # (N, 56) x1 y1 x2 y2 conf, 17 joints as x y conf
 
     def of(self, cls, conf=0.0):
         b = self.boxes

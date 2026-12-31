@@ -11,6 +11,8 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 os.environ["OPENBLAS_NUM_THREADS"] = "1"      # one process per core instead, much faster
+import numpy as np  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from swish.engine import Engine  # noqa: E402
@@ -22,12 +24,26 @@ def e_view(s):
     return s.fit.C, s.fit.roll
 
 
+def record(path):
+    """The stored frames of a clip, with joints where cache_pose.py found them."""
+    f = (ROOT / "data/cache" / path).with_suffix(".pkl")
+    fs = pickle.load(open(f, "rb"))
+    g = (ROOT / "data/pose" / path).with_suffix(".npz")
+    if g.exists():
+        d = np.load(g)
+        rows = np.concatenate([d["box"], d["kp"].reshape(-1, 51)], 1)
+        at = {round(t, 3): i for i, t in enumerate(d["t"])}
+        for x in fs:
+            i = at.get(round(x.t, 3))
+            x.people = None if i is None else rows[d["frame"] == i]
+    return fs
+
+
 def one(r):
-    f = (ROOT / "data/cache" / r["path"]).with_suffix(".pkl")
     e = Engine.load()
     err = None
     try:
-        for fr in pickle.load(open(f, "rb")):
+        for fr in record(r["path"]):
             e.feed(fr)
     except Exception as x:      # keep going, but count it
         err = repr(x)
