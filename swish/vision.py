@@ -2,7 +2,7 @@
 
 Nothing here looks ahead: a frame's record depends on that frame and the one before.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
@@ -21,45 +21,10 @@ class Frame:
     flow: tuple = None                      # background points (prev, now)
     cut: bool = False
     court: np.ndarray = None                # (slots, 3) x y conf, on some frames
-    size: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))  # refined balls x y r
 
     def of(self, cls, conf=0.0):
         b = self.boxes
         return b[(b[:, 5] == cls) & (b[:, 4] >= conf)]
-
-
-def refine_ball(img, box):
-    """Sharpen a ball box to a centre and radius using its own colour.
-
-    Falls back to the box centre when the ball does not stand out.
-    """
-    x1, y1, x2, y2 = box[:4]
-    cx, cy, r = (x1 + x2) / 2, (y1 + y2) / 2, max(x2 - x1, y2 - y1) / 2
-    base = np.array([cx, cy, r])
-    m = int(np.ceil(r * 1.7)) + 1
-    x0, y0 = int(cx) - m, int(cy) - m
-    if x0 < 0 or y0 < 0 or x0 + 2 * m >= img.shape[1] or y0 + 2 * m >= img.shape[0] or r < 4:
-        return base
-    lab = cv2.cvtColor(img[y0:y0 + 2 * m, x0:x0 + 2 * m], cv2.COLOR_BGR2LAB).astype(np.float32)
-    yy, xx = np.mgrid[y0:y0 + 2 * m, x0:x0 + 2 * m].astype(np.float32)
-    d = np.hypot(xx - cx, yy - cy)
-    ball, ring = lab[d < 0.5 * r], lab[(d > 1.25 * r) & (d < 1.7 * r)]
-    mu = np.median(ball, 0)
-    db = np.linalg.norm(lab - mu, axis=2)
-    # distance to the nearest of a few background colours
-    bg = ring[:: max(1, len(ring) // 40)]
-    dg = np.min(np.linalg.norm(lab[:, :, None] - bg[None, None], axis=3), axis=2)
-    if np.median(np.min(np.linalg.norm(ball[:, None] - bg[None], axis=2), 1)) < 14:
-        return base
-    mask = ((db < dg) & (d < 1.35 * r)).astype(np.float32)
-    mask = cv2.GaussianBlur(mask, (3, 3), 0)
-    s = mask.sum()
-    if not 0.35 < s / (np.pi * r * r) < 1.5:
-        return base
-    c = np.array([(mask * xx).sum() / s, (mask * yy).sum() / s])
-    if np.linalg.norm(c - [cx, cy]) > 0.45 * r:
-        return base
-    return np.array([c[0], c[1], np.sqrt(s / np.pi)])
 
 
 class Eyes:
@@ -84,7 +49,6 @@ class Eyes:
         boxes = np.concatenate([r.xyxy.cpu().numpy(), r.conf.cpu().numpy()[:, None],
                                 r.cls.cpu().numpy()[:, None]], 1).astype(float)
         f = Frame(t, boxes)
-        f.size = np.array([refine_ball(img, b) for b in f.of(BALL)]).reshape(-1, 3)
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         if self.prev is not None:
             f.flow, f.cut = self._flow(gray, boxes)
@@ -124,7 +88,11 @@ class Eyes:
 
 
 def frames(path, start=0.0, end=None):
-    """Yield (t, image) from a video file."""
+    """Yield (t, image) from a video file, leaving out repeated frames.
+
+    NBA clips are often 30 fps footage doubled to 60. A doubled frame says the
+    ball stood still, which would ruin the speed estimate.
+    """
     v = cv2.VideoCapture(str(path))
     if not v.isOpened():
         raise SystemExit(f"cannot open {path}")
@@ -132,10 +100,17 @@ def frames(path, start=0.0, end=None):
     n = int(round(start * fps))
     if n:
         v.set(cv2.CAP_PROP_POS_FRAMES, n)
+    small, recent = None, []
     while end is None or n / fps < end:
         ok, img = v.read()
         if not ok:
             break
-        yield n / fps, img
+        s = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (320, 180), interpolation=cv2.INTER_AREA)
+        d = 99.0 if small is None else float(cv2.absdiff(s, small).mean())
+        same = d < 0.05 or (fps > 45 and recent and d < 0.35 * max(recent))
+        recent = (recent + [d])[-3:]
+        small = s
+        if not same:
+            yield n / fps, img
         n += 1
     v.release()

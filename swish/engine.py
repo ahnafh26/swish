@@ -73,10 +73,11 @@ class Engine:
 
     def _pick_ball(self, f):
         """(x, y, r, conf) of the ball, following the recent track."""
-        b, s = f.of(BALL), f.size
+        b = f.of(BALL)
         if not len(b):
             return None
-        c = np.concatenate([s, b[:, 4:5]], 1)
+        c = np.stack([(b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2,
+                      (b[:, 2] - b[:, 0] + b[:, 3] - b[:, 1]) / 4, b[:, 4]], 1)
         past = [e for e in list(self.h)[-10:-1] if e["ball"] is not None]
         if past:
             last = past[-1]
