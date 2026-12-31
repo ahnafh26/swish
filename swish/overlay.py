@@ -6,6 +6,7 @@ from . import camera as cam
 
 WHITE, GREY, DARK = (255, 255, 255), (170, 170, 170), (24, 20, 18)
 COLOR = {"IN": (96, 200, 60), "OUT": (70, 70, 235), "TOO CLOSE": (40, 180, 245)}
+PANEL = 24, 540, 372, 158     # x, y, width, height
 FONT = cv2.FONT_HERSHEY_DUPLEX
 
 
@@ -34,34 +35,82 @@ def path(img, shot, pose, view):
             cv2.line(img, a, b, WHITE if flown else (120, 220, 255), 3 if flown else 2, cv2.LINE_AA)
 
 
-def panel(img, shot):
-    """The release call (never changes), the live number and what happened."""
-    x, y, w, h = 24, 96, 372, 158
+BONES = ((5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (5, 11), (6, 12), (11, 12), (11, 13), (13, 15), (12, 14), (14, 16))
+HOT, COOL = (40, 150, 255), (215, 190, 90)
+ARMS = 4        # the first four bones
+
+
+def people(img, frame, shooter=None):
+    """Everyone's joints. The shooter's arms stand out."""
+    q = frame.people
+    if q is None:
+        return
+    for p in q[q[:, 4] > 0.35]:
+        k = p[5:].reshape(17, 3)
+        mine = shooter is not None and _same(p[:4], shooter)
+        for n, (a, b) in enumerate(BONES):
+            if k[a, 2] > 0.4 and k[b, 2] > 0.4:
+                color, w = (HOT, 4) if mine and n < ARMS else (WHITE, 3) if mine else (COOL, 2)
+                cv2.line(img, tuple(k[a, :2].astype(int)), tuple(k[b, :2].astype(int)), color, w, cv2.LINE_AA)
+        if mine:
+            for x, y, c in k[9:11]:
+                if c > 0.4:
+                    cv2.circle(img, (int(x), int(y)), 5, HOT, -1, cv2.LINE_AA)
+
+
+def _same(a, b):
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    i = max(w, 0) * max(h, 0)
+    return i > 0.4 * ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
+
+
+def alert(img, hint):
+    """The first frame or two after the ball leaves the hand."""
+    x, y, w, h = PANEL
     box(img, (x, y), (x + w, y + h), DARK)
-    first, lock = shot.calls["release"], shot.calls.get("lock")
-    last = shot.log[-1]
+    far = f"{hint['dist'] / 0.3048:.0f} FT SHOT" if hint["dist"] else "SHOT"
+    text(img, far, (x + 14, y + 26), 0.55, GREY)
+    text(img, f"{100 * hint['p']:.0f}%", (x + 14, y + 92), 1.7, WHITE, 2)
+    text(img, "usual from there", (x + 150, y + 90), 0.5, GREY)
+    _bar(img, hint["p"])
+
+
+def _bar(img, p):
+    x, y, w = PANEL[0] + 14, PANEL[1] + 124, PANEL[2] - 28
+    cv2.rectangle(img, (x, y), (x + w, y + 14), (70, 66, 62), -1)
+    cv2.rectangle(img, (x, y), (x + int(w * p), y + 14), COLOR["IN"] if p >= 0.5 else COLOR["OUT"], -1)
+
+
+def panel(img, shot):
+    """The live chance, the call once it is locked, and what happened."""
+    x, y, w, h = PANEL
+    box(img, (x, y), (x + w, y + h), DARK)
+    lock, last = shot.calls.get("lock"), shot.log[-1]
     a, b = x + 14, x + 204
     text(img, f"{shot.dist / 0.3048:.0f} FT SHOT", (a, y + 26), 0.55, GREY)
-
-    text(img, "AT RELEASE", (a, y + 54), 0.45, GREY)
-    text(img, first["call"], (a, y + 82), 0.85, COLOR[first["call"]], 2)
-    text(img, f"{100 * first['p']:.0f}% to go in", (a, y + 104), 0.45, GREY)
-
+    text(img, "CHANCE" if last["t"] <= shot.arrival else "ON THE RIM", (a, y + 54), 0.45, GREY)
+    text(img, f"{100 * last['p']:.0f}%", (a, y + 96), 1.3, WHITE, 2)
+    if lock:
+        text(img, f"CALLED {lock['left']:.1f}s EARLY", (b, y + 26), 0.45, GREY)
+        text(img, lock["call"], (b, y + 66), 1.2, COLOR[lock["call"]], 2)
+    elif last["t"] > shot.arrival:
+        text(img, "NO CALL", (b, y + 60), 0.7, GREY)
+    else:
+        text(img, "NOT SURE YET", (b, y + 60), 0.6, GREY)
     if shot.seen_made is not None:
         went = "IN" if shot.seen_made else "OUT"
-        text(img, "IT WENT", (b, y + 54), 0.45, GREY)
-        text(img, went, (b, y + 82), 0.85, COLOR[went], 2)
-    elif last.get("hop") or last["t"] > shot.arrival:
-        text(img, "ON THE RIM", (b, y + 54), 0.45, GREY)
-        text(img, f"{100 * last['p']:.0f}%", (b, y + 82), 0.85, WHITE, 2)
-    else:
-        text(img, "LIVE", (b, y + 54), 0.45, GREY)
-        text(img, f"{100 * last['p']:.0f}%", (b, y + 82), 0.85, WHITE, 2)
-    if lock:
-        text(img, f"called {lock['call']} {lock['left']:.1f}s early", (b, y + 104), 0.45, COLOR[lock["call"]])
-    elif last["t"] > shot.arrival:
-        text(img, "no call made", (b, y + 104), 0.45, GREY)
-    p = last["p"]
-    cv2.rectangle(img, (a, y + 124), (x + w - 14, y + 138), (70, 66, 62), -1)
-    cv2.rectangle(img, (a, y + 124), (a + int((w - 28) * p), y + 138),
-                  COLOR["IN"] if p >= 0.5 else COLOR["OUT"], -1)
+        text(img, "IT WENT", (b, y + 100), 0.45, GREY)
+        text(img, went, (b + 70, y + 102), 0.7, COLOR[went], 2)
+    _bar(img, last["p"])
+
+
+def draw(img, frame, shot, hint, pose, view, shown=None):
+    """Everything for one frame. shown: an earlier shot to keep on the panel."""
+    who = shot.body[-1][1] if shot and shot.body and frame.t - shot.body[-1][0] < 0.5 else hint["box"] if hint else None
+    people(img, frame, who)
+    if shot and pose is not None and frame.t < shot.arrival:
+        path(img, shot, pose, view)
+    if hint and not shot:
+        alert(img, hint)
+    elif shot or shown:
+        panel(img, shot or shown)

@@ -280,7 +280,7 @@ class Engine:
                 for g in self.h:
                     self._key(g)
                 dist = float(np.hypot(*self._stand(es, feet)))
-        self.hint = dict(t=e["t"], dist=dist, p=usual(dist))
+        self.hint = dict(t=e["t"], dist=dist, p=usual(dist), box=self.spot.owner)
         self.hints.append(self.hint)
 
     def _look_for_release(self, e):
