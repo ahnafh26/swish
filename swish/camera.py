@@ -6,6 +6,8 @@ World frame is the rim frame (physics.py). Image is 1280x720. A frame's pose is
 import numpy as np
 from scipy.optimize import least_squares
 
+from . import fast
+
 W, H = 1280, 720
 CX, CY = W / 2, H / 2
 
@@ -122,14 +124,4 @@ def move(prev, a, b, roll):
     The camera only rotates and zooms, so this needs no depth.
     """
     d = rays(np.repeat(prev[None], len(a), 0), roll, a)
-
-    def res(p):
-        R = rot(p[0], p[1], roll)
-        c = d @ R.T
-        f = np.exp(p[2])
-        return np.concatenate([CX + f * c[:, 0] / c[:, 2] - b[:, 0],
-                               CY + f * c[:, 1] / c[:, 2] - b[:, 1]])
-
-    s = least_squares(res, prev, loss="soft_l1", f_scale=0.5, x_scale=[1e-3, 1e-3, 1e-2],
-                      max_nfev=15)
-    return s.x
+    return fast.move(np.asarray(prev, float), d, np.asarray(b, float), float(roll), CX, CY, 0.5, 15)

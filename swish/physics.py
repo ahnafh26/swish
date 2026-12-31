@@ -5,6 +5,8 @@ baseline towards half court, +y to the side, +z up. The board is at negative x.
 """
 import numpy as np
 
+from . import fast
+
 G = 9.81
 BALL_R = 0.1195
 RIM_Z = 3.048
@@ -46,20 +48,21 @@ def flight(p0, v0, ts, h=1 / 60, lift=None):
 
     p0, v0: (K, 3). Returns (K, len(ts), 3).
     """
-    ts = np.asarray(ts, float)
+    p0, v0, ts = _own(p0), _own(v0), np.asarray(ts, float)
+    lift = np.broadcast_to(LIFT if lift is None else lift, len(p0)).astype(float)
     out = np.empty((len(p0), len(ts), 3))
-    for sign in (1, -1):
-        idx = np.where(ts >= 0 if sign > 0 else ts < 0)[0]
-        idx = idx[np.argsort(np.abs(ts[idx]))]
-        p, v, t = p0.astype(float), v0.astype(float), 0.0
-        for i in idx:
-            rest = abs(ts[i]) - t
-            n = int(np.ceil(rest / h - 1e-9))
-            for _ in range(n):
-                p, v = step(p, v, sign * rest / n, lift)
-            t = abs(ts[i])
-            out[:, i] = p
+    for idx in (np.where(ts >= 0)[0], np.where(ts < 0)[0]):
+        fast.flight(p0, v0, ts, idx[np.argsort(np.abs(ts[idx]))], h, lift, DRAG, G, out)
     return out
+
+
+def crossing(p0, v0, lift, h=1 / 30):
+    """Where balls come down through rim height if nothing is in the way."""
+    return fast.crossing(_own(p0), _own(v0), h, np.asarray(lift, float), DRAG, G, RIM_Z)
+
+
+def _own(a):
+    return np.ascontiguousarray(a, float)
 
 
 def simulate(p0, v0, rest=0.55, fric=0.25, dt=0.002, tmax=4.5, lift=None):
@@ -69,38 +72,12 @@ def simulate(p0, v0, rest=0.55, fric=0.25, dt=0.002, tmax=4.5, lift=None):
     t (when it was settled) and cross (x, y where it first came down through rim
     height, NaN if it touched something first).
     """
-    p, v = p0.astype(float).copy(), v0.astype(float).copy()
-    k = len(p)
-    lift = np.broadcast_to(LIFT if lift is None else lift, k).astype(float)
-    rest = np.broadcast_to(rest, k).astype(float)
-    fric = np.broadcast_to(fric, k).astype(float)
-    made, done, hit = (np.zeros(k, bool) for _ in range(3))
-    tdone = np.full(k, tmax)
-    cross = np.full((k, 2), np.nan)
-    t = 0.0
-    while t < tmax and not done.all():
-        i = np.where(~done)[0]
-        # big steps while every live ball is far from the hoop
-        far = np.linalg.norm(p[i] - [0, 0, RIM_Z], axis=1).min() - 1.3
-        h = float(np.clip(far / 14, dt, 1 / 60))
-        q, w = step(p[i], v[i], h, lift[i])
-        t += h
-        j = np.where(np.abs(q - [0, 0, RIM_Z]).max(1) < 1.6)[0]
-        if len(j):
-            q[j], w[j], touched = contacts(q[j], w[j], rest[i[j]], fric[i[j]])
-            hit[i[j]] |= touched
-        first = (p[i, 2] >= RIM_Z) & (q[:, 2] < RIM_Z) & np.isnan(cross[i, 0]) & ~hit[i]
-        cross[i[first]] = q[first, :2]
-        inside = np.hypot(q[:, 0], q[:, 1]) < RIM_R
-        gate = RIM_Z - 0.12
-        fell_in = inside & (q[:, 2] < gate) & (p[i, 2] >= gate)
-        out = (q[:, 2] < RIM_Z - 0.35) & (w[:, 2] < 0)
-        end = fell_in | out
-        made[i[fell_in]] = True
-        tdone[i[end]] = t
-        done[i[end]] = True
-        p[i], v[i] = q, w
-    return dict(made=made, hit=hit, t=tdone, cross=cross)
+    k = len(p0)
+    lift, rest, fric = (np.broadcast_to(x, k).astype(float)
+                        for x in (LIFT if lift is None else lift, rest, fric))
+    made, hit, t, cross = fast.simulate(_own(p0), _own(v0), rest, fric, dt, tmax, lift, DRAG, G, RIM_Z,
+                                        RIM_R, RING, TUBE, BALL_R, BOARD_X, BOARD_Y, *BOARD_Z)
+    return dict(made=made, hit=hit, t=t, cross=cross)
 
 
 def contacts(p, v, rest, fric):

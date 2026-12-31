@@ -28,19 +28,7 @@ class Prior:
 def _fly(x, ts, h=1 / 30):
     """Positions at ts (increasing, >= 0) and the crossing of rim height."""
     p0, v0, lift = x[:, :3], x[:, 3:6], x[:, 6]
-    pos = ph.flight(p0, v0, ts, h=1 / 60, lift=lift)
-    p, v = p0.copy(), v0.copy()
-    cross = np.full((len(p0), 2), np.nan)
-    for _ in range(90):
-        q, w = ph.step(p, v, h, lift)
-        now = np.isnan(cross[:, 0]) & (w[:, 2] < 0) & (q[:, 2] < ph.RIM_Z)
-        if now.any():
-            f = (p[:, 2] - ph.RIM_Z) / np.maximum(p[:, 2] - q[:, 2], 1e-9)
-            cross[now] = (p + f[:, None] * (q - p))[now, :2]
-            if not np.isnan(cross).any():
-                break
-        p, v = q, w
-    return pos, np.where(np.isnan(cross), p[:, :2], cross)
+    return ph.flight(p0, v0, ts, lift=lift), ph.crossing(p0, v0, lift, h)
 
 
 class ShotFit:
