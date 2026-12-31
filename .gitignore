@@ -11,3 +11,4 @@ out/
 *.pt
 *.onnx
 .pytest_cache/
+*.log
