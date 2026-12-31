@@ -14,7 +14,7 @@ RING = RIM_R + TUBE
 BOARD_X = -0.381
 BOARD_Y = 0.9144
 BOARD_Z = (2.896, 3.962)
-DRAG = 0.0180           # 0.5 * rho * Cd * area / mass
+DRAG = 0.0140           # 0.5 * rho * Cd * area / mass, fits real flights best
 LIFT = 0.0100           # backspin (Magnus), same units, measured on real flights
 
 

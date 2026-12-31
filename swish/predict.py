@@ -14,11 +14,11 @@ from . import physics as ph
 class Prior:
     """What shots look like before seeing this one. Tuned on training games."""
     aim: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0]))  # along, across
-    aim_sd: np.ndarray = field(default_factory=lambda: np.array([0.30, 0.16]))
+    aim_sd: np.ndarray = field(default_factory=lambda: np.array([0.30, 0.09]))
     angle: float = 50.0
     angle_sd: float = 5.0
     p0_sd: np.ndarray = field(default_factory=lambda: np.array([0.45, 0.45, 0.35]))
-    px: float = 2.0         # ball centre noise
+    px: float = 1.0         # ball centre noise
     lift: float = ph.LIFT
     lift_sd: float = 0.003  # spin differs from shot to shot
     rest: tuple = (0.55, 0.08)

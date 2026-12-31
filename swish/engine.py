@@ -347,7 +347,7 @@ class Engine:
             return False
         land = fit.landing()[0]
         speed = np.linalg.norm(fit.x[3:6])
-        if fit.rms > 2.2 or np.abs(land).max() > 1.3 or not 4 < speed < 16 or fit.x[5] < 2:
+        if fit.rms * self.prior.px > 4.4 or np.abs(land).max() > 1.3 or not 4 < speed < 16 or fit.x[5] < 2:
             return False
         # walk back to the frame where the path and the ball part ways
         k0 = run[0]
@@ -411,12 +411,14 @@ class Engine:
         uv = np.array([g["ball"][:2] for g in es]) - s.shift
         conf = np.array([g["ball"][3] for g in es])
         poses = self._poses(es)
-        s.fit.update(ts, poses, uv, self.prior.px * np.where(conf < 0.3, 2.0, 1.0))
+        s.fit.update(ts, poses, uv, self.prior.px * np.where(conf < 0.3, 2.0, 1.0)
+                     * np.where(ts < 0.05, 5.0, 1.0))      # fingertips may still be pushing
         s.track = ts, poses, uv, conf
         p, hit = s.fit.probability(self.sims)
         land, cov = s.fit.landing()
         s.arrival = s.release + _rim_time(s.fit.x)
-        row = dict(t=e["t"], flown=e["t"] - s.release, sim=p, hit=hit, along=land[0], across=land[1],
+        court = s.fit.axes.T @ land
+        row = dict(t=e["t"], x=court[0], depth=court[1] * cam.world_sign(s.side), flown=e["t"] - s.release, sim=p, hit=hit, along=land[0], across=land[1],
                    sd_along=np.sqrt(cov[0, 0]), sd_across=np.sqrt(cov[1, 1]), dist=s.dist,
                    rms=s.fit.rms, n=len(es), left=s.arrival - e["t"],
                    angle=np.degrees(np.arctan2(s.fit.x[5], np.hypot(*s.fit.x[3:5]))))
@@ -467,10 +469,10 @@ class Engine:
         except np.linalg.LinAlgError:
             return
         s.hop_fit = f
-        if f.rms < 4 and (f.x[2] + f.x[5] * dt - 4.9 * dt * dt) > ph.RIM_Z + 0.05 or now > 0:
+        if f.rms * self.prior.px < 8 and (f.x[2] + f.x[5] * dt - 4.9 * dt * dt) > ph.RIM_Z + 0.05 or now > 0:
             row["p"], _ = f.probability(self.sims)
             row["hop"] = s.hops + 1
-        if f.rms > 6:
+        if f.rms * self.prior.px > 12:
             s.hop, s.hop_fit = [e], None
             s.hops += 1
 
