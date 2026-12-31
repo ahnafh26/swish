@@ -49,7 +49,7 @@ What this means:
 
 The ball's path really is fixed once it leaves the fingers. Measuring it is the problem. A three
 that goes in and one that rims out can differ by a few centimetres at the rim. In the first tenths of a
-second one broadcast camera sees the ball as about 15 blurry pixels, and it can hardly tell how far
+second one broadcast camera sees the ball as a blur about 25 pixels wide, and it can hardly tell how far
 the ball is from the camera. That leaves an error of about 20 cm at the rim even late in the flight.
 
 ### Famous shots
