@@ -32,12 +32,13 @@ class Frame:
 
 
 class Eyes:
-    def __init__(self, models=ROOT / "models", device=0, court_every=6):
+    def __init__(self, models=ROOT / "models", device=0, court_every=6, joints=False):
         from . import nets          # slow to load, and only needed here
         global load, prepare, unpad
         load, prepare, unpad = nets.load, nets.prepare, nets.unpad
         self.ball = nets.Net(Path(models) / "ball.pt", device, conf=0.08)
         self.court = nets.Net(Path(models) / "court.pt", device, conf=0.05)
+        self.pose = nets.Net(Path(models) / "pose.pt", device, conf=0.15) if joints else None
         self.device, self.every = device, court_every
         self.reset()
 
@@ -49,13 +50,19 @@ class Eyes:
         """Ball, hoops and players in a batch of 1280x720 pictures."""
         return [unpad(q).astype(float) for q in self.ball(load(imgs, self.device))]
 
-    def look(self, img, t, boxes=None):
+    def see(self, img):
+        """Boxes and joints of one 1280x720 picture, the work for the graphics card."""
+        x = load([img], self.device)
+        people = np.delete(unpad(self.pose(x)[0]), 5, 1).astype(float) if self.pose else None
+        return unpad(self.ball(x)[0]).astype(float), people
+
+    def look(self, img, t, boxes=None, people=None):
         """One frame (any size, BGR) -> Frame."""
         if img.shape[:2] != (H, W):
             img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
         if boxes is None:
-            boxes = self.spot([img])[0]
-        f = Frame(t, boxes)
+            boxes, people = self.see(img)
+        f = Frame(t, boxes, people=people)
         gray = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (W // 2, H // 2),
                           interpolation=cv2.INTER_AREA)
         if self.prev is not None:

@@ -164,7 +164,14 @@ class Engine:
             return False
         pick = keys if len(keys) <= 9 else [keys[i] for i in np.linspace(0, len(keys) - 1, 9).astype(int)]
         C, roll, poses, err = cam.solve_clip([self._obs(e, side) for e in pick], side)
-        if err > 3:
+        odd = np.abs(poses[:, 2] - np.median(poses[:, 2])) > 0.6
+        if odd.any() and (~odd).sum() >= 3:     # one bad reading of the lines spoils it all
+            for e, o in zip(pick, odd):
+                if o:
+                    e["f"].lines = None
+            pick = [e for e, o in zip(pick, odd) if not o]
+            C, roll, poses, err = cam.solve_clip([self._obs(e, side) for e in pick], side)
+        if err > 3 or np.abs((C - cam.start(side)) / [5, 16, 7]).max() > 1:
             return False
         self.view, self.view_t = (side, C, roll), now
         for e in self.h:
