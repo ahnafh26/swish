@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from swish import model as M  # noqa: E402
 
-SURE = 0.80         # wanted accuracy when a call is locked
+SURE = 0.75         # wanted accuracy when a call is locked
 
 
 def usable(r):

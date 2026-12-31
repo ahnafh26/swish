@@ -10,6 +10,7 @@ import numpy as np
 
 from . import camera as cam
 from . import physics as ph
+from .model import Model
 from .predict import Prior, ShotFit
 from .vision import BALL, HOOP, PLAYER, Frame
 
@@ -47,6 +48,11 @@ class Engine:
         self.bar = model.bar if model else bar
         self.shots = []
         self.clear()
+
+    @classmethod
+    def load(cls):
+        """The engine with the trained probability model."""
+        return cls(model=Model.load())
 
     def clear(self):
         self.h = deque(maxlen=420)       # recent frames of this camera shot
