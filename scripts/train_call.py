@@ -130,6 +130,22 @@ def bars(p, y, i, sure, fewest=10):
     return lo, hi
 
 
+def forced(p, y, i, flown, left):
+    """IN or OUT on every shot from the first reading at or after each moment."""
+    rows = [np.where(i == n)[0] for n in range(len(y))]
+    print("in or out on every shot (always OUT is right %.0f%%):" % (100 * (1 - y.mean())))
+    for a in (0.0, 0.1, 0.2, 0.4, 0.6, 0.8):
+        k = np.array([r[flown[r] >= a][0] if (flown[r] >= a).any() else r[-1] for r in rows])
+        c = p[k] >= 0.5
+        print(f"  {a:.1f}s after release: right {np.mean(c == (y == 1)):.1%}, IN {np.sum(y[c] == 1)}/{c.sum()}, "
+              f"OUT {np.sum(y[~c] == 0)}/{(~c).sum()}, read {np.median(flown[k]):.2f}s after release")
+    for a in (0.5, 0.3, 0.1):
+        k = np.array([r[left[r] <= a][0] if (left[r] <= a).any() else r[-1] for r in rows])
+        c = p[k] >= 0.5
+        print(f"  {a:.1f}s before the rim: right {np.mean(c == (y == 1)):.1%}, IN {np.sum(y[c] == 1)}/{c.sum()}, "
+              f"OUT {np.sum(y[~c] == 0)}/{(~c).sum()}")
+
+
 def told(L, shots, left):
     a = lambda up: [ok for u, ok, _ in L if u == up]
     txt = " | ".join(f"{n} {sum(v)}/{len(v)} {np.mean(v) if v else 0:.0%}" for n, v in (("IN", a(True)), ("OUT", a(False))))
@@ -172,6 +188,8 @@ if __name__ == "__main__":
     report("straight-line model", old, y, i, left, w)
     report("network, clips only", new, y, i, left, w)
     report("tracked, then clips", tuned, y, i, left, w)
+    flown = np.concatenate([[q["flown"] for q in r["rows"]] for r in real])
+    forced(tuned, y, i, flown, left)
     levels = {}
     for sure in (70, 80, 90):
         levels[str(sure)] = bars(tuned, y, i, sure / 100)
@@ -184,4 +202,4 @@ if __name__ == "__main__":
     model.save()
     a, b = run(n, Z[:50]), [M.Model.load()(q) for r in real for q in r["rows"]][:50]
     print("saved, numpy and torch differ by at most", np.abs(a - b).max())
-    np.savez(ROOT / "data/call_scores.npz", p=tuned, old=old, y=y, i=i, left=left, g=g)
+    np.savez(ROOT / "data/call_scores.npz", p=tuned, old=old, y=y, i=i, left=left, g=g, flown=flown)
