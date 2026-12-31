@@ -98,7 +98,9 @@ class ShotFit:
             w[:m] = 1 / np.sqrt(1 + (r0[:m] / 2.5) ** 2)     # outlier detections
             A = (J * w[:, None]).T @ J
             dx = -np.linalg.solve(A + lam * np.diag(np.diag(A)), (J * w[:, None]).T @ r0)
-            x = x + dx
+            # keep a wild first step on the court
+            x = x + np.clip(dx, -3, 3)
+            x[3:] = np.clip(x[3:], -17, 17)
             if np.abs(dx).max() < 1e-4:
                 break
         self.x, self.cov = x, np.linalg.inv(A)
@@ -116,7 +118,8 @@ class ShotFit:
     def probability(self, n=400, seed=0, extra_sd=0.0):
         """Share of plausible balls that go in."""
         rng = np.random.default_rng(seed)
-        L = np.linalg.cholesky(self.cov + 1e-12 * np.eye(6))
+        val, vec = np.linalg.eigh((self.cov + self.cov.T) / 2)
+        L = vec * np.sqrt(np.clip(val, 0, 4))
         X = self.x + rng.normal(size=(n, 6)) @ L.T
         if extra_sd:
             # leftover bias of the camera solve: shift the whole path a little

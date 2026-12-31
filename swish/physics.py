@@ -14,8 +14,8 @@ RING = RIM_R + TUBE
 BOARD_X = -0.381
 BOARD_Y = 0.9144
 BOARD_Z = (2.896, 3.962)
-DRAG = 0.0205           # 0.5 * rho * Cd * area / mass
-LIFT = 0.0035           # backspin (Magnus), same units, assumed typical spin
+DRAG = 0.0180           # 0.5 * rho * Cd * area / mass
+LIFT = 0.0100           # backspin (Magnus), same units, measured on real flights
 
 
 def accel(v):

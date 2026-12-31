@@ -35,6 +35,7 @@ class Shot:
     hops: int = 0
     calls: dict = field(default_factory=dict)       # "release" and "lock"
     over: bool = False
+    lost: bool = False
 
 
 class Engine:
@@ -246,35 +247,30 @@ class Engine:
             self.quiet_until = e["t"] + 0.05
             return
         self._catch_up()
-        self._try_shot(e, run)
+        # the ball may still be in a raised hand when it clears the body, so also
+        # try later starts
+        for r in (run, run[2:], run[4:], run[7:], run[10:]):
+            if len(r) >= 4 and e["t"] - self.h[r[0]]["t"] >= FAR - 1e-6 and self._try_shot(e, r):
+                break
 
     def _shooter(self, k):
-        """Feet position (x, y) of the player who had the ball at frame k."""
+        """Feet position (x, y) of whoever had the ball before frame k."""
         side, C, roll = self.view
         ball = self.h[k]["ball"]
         b = self._players(self.h[k])
         if not len(b):
             return None
-        cx, w = (b[:, 0] + b[:, 2]) / 2, b[:, 2] - b[:, 0]
-        dx = np.maximum(np.abs(ball[0] - cx) - 0.5 * w, 0)
-        dy = np.maximum(b[:, 1] - ball[1], 0) + 3 * np.maximum(ball[1] - b[:, 1] - 0.4 * (b[:, 3] - b[:, 1]), 0)
-        i = np.argmin(dx + dy)
-        if (dx + dy)[i] > 0.9 * (b[i, 3] - b[i, 1]):
+        tall = b[:, 3] - b[:, 1]
+        gap = np.hypot(np.maximum(np.maximum(b[:, 0] - ball[0], ball[0] - b[:, 2]), 0),
+                       np.maximum(np.maximum(b[:, 1] - ball[1], ball[1] - b[:, 3]), 0))
+        best = None
+        for i in np.where(gap < 0.9 * tall)[0]:
+            es, feet, far = self._track_back(k, b[i])
+            if best is None or far < best[0]:
+                best = far, es, feet
+        if best is None or not best[1]:
             return None
-        box, es, feet = b[i], [], []
-        for j in range(k, max(k - 45, -1), -1):
-            g = self.h[j]
-            if g["q"] is None or self.h[k]["t"] - g["t"] > 0.7:
-                break
-            c = self._players(g)
-            if len(c):
-                iou = _iou(box, c)
-                if iou.max() > 0.4:
-                    box = c[iou.argmax()]
-                    es.append(g)
-                    feet.append([(box[0] + box[2]) / 2, box[3] - 2])
-        if not es:
-            return None
+        _, es, feet = best
         d = cam.rays(self._poses(es), roll, np.array(feet))
         g = C + d * (-C[2] / np.minimum(d[:, 2], -0.02))[:, None]
         # while in the air the feet look further away than they are, so use the
@@ -282,6 +278,28 @@ class Engine:
         depth = np.linalg.norm(g[:, :2] - C[:2], axis=1)
         near = depth <= np.quantile(depth, 0.35) + 1e-9
         return np.median(g[near, :2], axis=0)
+
+    def _track_back(self, k, box):
+        """Follow one player back in time. Also returns how far the ball was
+        from their chest and hands on average, in player heights."""
+        es, feet, far = [], [], []
+        t0 = self.h[k]["t"]
+        for j in range(k, max(k - 60, -1), -1):
+            g = self.h[j]
+            if g["q"] is None or t0 - g["t"] > 0.7:
+                break
+            c = self._players(g)
+            iou = _iou(box, c) if len(c) else np.zeros(1)
+            if iou.max() < 0.35:
+                continue
+            box = c[iou.argmax()]
+            x, tall = (box[0] + box[2]) / 2, box[3] - box[1]
+            es.append(g)
+            feet.append([x, box[3] - 2])
+            if g["ball"] is not None:
+                dx, dy = g["ball"][0] - x, g["ball"][1] - (box[1] + 0.25 * tall)
+                far.append(min(np.hypot(dx, 0.5 * dy) / tall, 1.0))
+        return es, feet, float(np.mean(far)) if far else 1.0
 
     @staticmethod
     def _players(e):
@@ -291,15 +309,15 @@ class Engine:
     def _try_shot(self, e, run):
         side, C, roll = self.view
         if any(self.h[k]["q"] is None for k in run):
-            return
+            return False
         for g in self.h:
             self._key(g)
         feet = self._shooter(run[0])
         if feet is None:
-            return
+            return False
         dist = float(np.hypot(*feet))
         if not 2.0 < dist < 13.0:
-            return
+            return False
         ref = np.array([*(feet * (1 - 0.25 / dist)), 2.65])
         es = [self.h[k] for k in run]
         poses = self._poses(es)
@@ -309,11 +327,11 @@ class Engine:
         try:
             fit.update([g["t"] - t0 for g in es], poses, uv)
         except np.linalg.LinAlgError:
-            return
+            return False
         land = fit.landing()[0]
         speed = np.linalg.norm(fit.x[3:])
         if fit.rms > 2.2 or np.abs(land).max() > 1.3 or not 4 < speed < 16 or fit.x[5] < 2:
-            return
+            return False
         # walk back to the frame where the path and the ball part ways
         k0 = run[0]
         for k in range(run[0] - 1, max(run[0] - 9, -1), -1):
@@ -330,6 +348,7 @@ class Engine:
         self.live = s
         self.shots.append(s)
         self._refit(s, e)
+        return True
 
     # ---- in flight -------------------------------------------------------
     def _follow(self, e):
@@ -341,13 +360,31 @@ class Engine:
         if e["t"] > max(s.arrival + 1.2, (s.hop[-1]["t"] if s.hop else 0) + 0.7) or t > 6:
             s.over = True
             return
-        if e["ball"] is not None and e["t"] < s.arrival - 0.02:
-            s.entries.append(e)
-            self._refit(s, e)
-        elif e["t"] < s.arrival - 0.02:
-            s.log.append({**s.log[-1], "t": e["t"], "stale": True})
+        if e["t"] < s.arrival - 0.05:
+            e["ball"] = self._on_path(s, e)
+            if e["ball"] is not None:
+                s.entries.append(e)
+                self._refit(s, e)
+            else:
+                s.log.append({**s.log[-1], "t": e["t"], "stale": True})
+                if e["t"] - s.entries[-1]["t"] > 0.35:      # blocked, tipped or never a shot
+                    s.over = s.lost = True
         else:
             self._after(s, e)
+
+    def _on_path(self, s, e):
+        """The ball sighting that continues this flight, if there is one."""
+        b = e["f"].of(BALL)
+        if not len(b):
+            return None
+        at = ph.flight(s.fit.x[None, :3], s.fit.x[None, 3:], [e["t"] - s.release])[0]
+        at = cam.project(self._poses([e]), self.view[1], self.view[2], at)[0]
+        c = np.stack([(b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2,
+                      (b[:, 2] - b[:, 0] + b[:, 3] - b[:, 1]) / 4, b[:, 4]], 1)
+        d = np.linalg.norm(c[:, :2] - at, axis=1)
+        gap = e["t"] - s.entries[-1]["t"]
+        i = d.argmin()
+        return c[i] if d[i] < 9 + 60 * gap else None
 
     def _refit(self, s, e):
         es = s.entries
@@ -424,7 +461,7 @@ def rim_px(box, side):
                      y1 + RIM_AT[1] * (y2 - y1)])
 
 
-RIM_AT = [0.0, 0.25]
+RIM_AT = [-0.05, 0.22]     # measured with cameras solved from the floor alone
 
 
 def _iou(a, b):
