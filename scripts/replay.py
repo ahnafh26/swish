@@ -3,12 +3,14 @@
     python scripts/replay.py train        -> data/shots_train.pkl
 """
 import csv
+import os
 import pickle
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+os.environ["OPENBLAS_NUM_THREADS"] = "1"      # one process per core instead, much faster
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from swish.engine import Engine  # noqa: E402
@@ -35,7 +37,7 @@ def one(r):
                n_shots=len(e.shots), n_threes=len(found))
     if s:
         out.update(release=s.release, seen=s.seen, dist=s.dist, u=(s.fit.axes[0]).tolist(), side=s.side, arrival=s.arrival,
-                   seen_made=s.seen_made, lost=s.lost, track=s.track, C=e_view(s), p_ref=s.fit.p_ref, shift=s.shift, rows=[x for x in s.log if "stale" not in x])
+                   seen_made=s.seen_made, lost=s.lost, track=s.track, body=s.body, frames=[g['t'] for g in s.entries], C=e_view(s), p_ref=s.fit.p_ref, shift=s.shift, rows=[x for x in s.log if "stale" not in x])
     return out
 
 
@@ -47,7 +49,7 @@ def cached(split):
 if __name__ == "__main__":
     split = sys.argv[1]
     rows, t0 = cached(split), time.time()
-    with ProcessPoolExecutor(5) as ex:
+    with ProcessPoolExecutor(8) as ex:
         res = list(ex.map(one, rows, chunksize=2))
     pickle.dump(res, open(ROOT / f"data/shots_{split}.pkl", "wb"))
     ok = [r for r in res if "rows" in r]

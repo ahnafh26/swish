@@ -41,6 +41,7 @@ class Shot:
     lost: bool = False
     shift: np.ndarray = None        # picture offset of the rim, see Engine.rim_shift
     track: tuple = None             # times, poses, ball pixels used in the last fit
+    body: list = field(default_factory=list)    # (t, box) of the shooter, oldest first
 
 
 class Engine:
@@ -288,7 +289,7 @@ class Engine:
             self._late_shot(e, run)
 
     def _shooters(self, k, reach=0.9):
-        """Players near the ball at frame k as (mean ball distance, feet), best
+        """Players near the ball at frame k as (mean ball distance, feet, box), best
         first. reach is how far from the ball they may stand, in heights."""
         ball = self.h[k]["ball"]
         b = self._players(self.h[k])
@@ -301,7 +302,7 @@ class Engine:
         for i in np.where(gap < reach * tall)[0]:
             es, feet, far = self._track_back(k, b[i])
             if es:
-                out.append((far, self._stand(es, feet)))
+                out.append((far, self._stand(es, feet), b[i]))
         return sorted(out, key=lambda c: c[0])
 
     def _stand(self, es, feet):
@@ -314,6 +315,25 @@ class Engine:
         depth = np.linalg.norm(g[:, :2] - C[:2], axis=1)
         near = depth <= np.quantile(depth, 0.35) + 1e-9
         return np.median(g[near, :2], axis=0)
+
+    def _body(self, k, box, back=2.0):
+        """The shooter's box from `back` seconds before frame k up to now."""
+        def walk(js):
+            b, last = box, self.h[k]
+            for j in js:
+                g = self.h[j]
+                if abs(g["t"] - self.h[k]["t"]) > back or abs(g["t"] - last["t"]) > 0.25:
+                    return
+                c = self._players(g)
+                if not len(c):
+                    continue
+                d = g["shift"] - last["shift"]          # the camera moved too
+                iou = _iou(b[:4] + [*d, *d], c)
+                if iou.max() > 0.35:
+                    b, last = c[iou.argmax()], g
+                    yield g["t"], b[:4].copy()
+
+        return [*walk(range(k, -1, -1))][::-1] + [*walk(range(k + 1, len(self.h)))]
 
     def _track_back(self, k, box):
         """Follow one player back in time. Also returns how far the ball was
@@ -350,14 +370,14 @@ class Engine:
             self._key(g)
         best = (np.inf,)
         for back in (0.1, 0.2, 0.3, 0.4):
-            for _, feet in self._shooters(run[0], 0.9 + 4 * back):
-                cost = self._try_shot(e, run, back, feet, dry=True)
+            for _, feet, box in self._shooters(run[0], 0.9 + 4 * back):
+                cost = self._try_shot(e, run, back, feet, box, dry=True)
                 if cost and cost < best[0]:
-                    best = cost, back, feet
+                    best = cost, back, feet, box
         if best[0] < 40 + 4 * len(run):
             self._try_shot(e, run, *best[1:])
 
-    def _try_shot(self, e, run, back=0.0, feet=None, dry=False):
+    def _try_shot(self, e, run, back=0.0, feet=None, box=None, dry=False):
         side, C, roll = self.view
         if any(self.h[k]["q"] is None for k in run):
             return False
@@ -367,7 +387,7 @@ class Engine:
             near = self._shooters(run[0])
             if not near:
                 return False
-            feet = near[0][1]
+            feet, box = near[0][1:]
         dist = float(np.hypot(*feet))
         if not 2.0 < dist < 13.0:
             return False
@@ -401,6 +421,7 @@ class Engine:
         s = Shot(min(self.h[k0]["t"], t0), e["t"], side, dist, feet, ShotFit(C, roll, ref, self.prior))
         s.first = k0
         s.entries = [g for g in list(self.h)[k0:] if g["ball"] is not None and g["q"] is not None]
+        s.body = self._body(run[0], box)
         self.live = s
         self.shots.append(s)
         self._refit(s, e)
