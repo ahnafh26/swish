@@ -1,5 +1,8 @@
 """Runs the YOLO models straight on the GPU, without the library's slow
 picture preparation on the CPU."""
+import os
+from pathlib import Path
+
 import numpy as np
 import torch
 
@@ -7,6 +10,25 @@ try:
     from ultralytics.utils.nms import non_max_suppression
 except ImportError:                                 # older ultralytics
     from ultralytics.utils.ops import non_max_suppression
+
+
+class Fast:
+    """A detector compiled by scripts/make_fast.py. One picture at a time inside."""
+
+    def __init__(self, path):
+        import tensorrt as trt
+        self.engine = trt.Runtime(trt.Logger(trt.Logger.ERROR)).deserialize_cuda_engine(Path(path).read_bytes())
+        self.run = self.engine.create_execution_context()
+        self.shape = tuple(self.engine.get_tensor_shape("y"))
+
+    def __call__(self, x):
+        out = torch.empty((len(x), *self.shape[1:]), dtype=torch.half, device=x.device)
+        stream = torch.cuda.current_stream().cuda_stream
+        for a, y in zip(x.contiguous(), out):
+            self.run.set_tensor_address("x", a.data_ptr())
+            self.run.set_tensor_address("y", y.data_ptr())
+            self.run.execute_async_v3(stream)
+        return out
 
 
 class Net:
@@ -19,7 +41,12 @@ class Net:
         m = YOLO(str(weights)).model.to(self.device).eval().fuse(verbose=False)
         self.m = m.half() if self.half else m.float()
         self.nc, self.conf, self.iou = len(m.names), conf, iou
-        self.kpt = getattr(m, "kpt_shape", None)
+        fast = Path(weights).with_suffix(".engine")
+        if self.half and fast.exists() and not os.environ.get("SWISH_PLAIN"):
+            try:
+                self.m = Fast(fast)
+            except Exception as e:                  # built for another card or driver
+                print(f"not using {fast.name}: {e}")
 
     @torch.inference_mode()
     def __call__(self, x):

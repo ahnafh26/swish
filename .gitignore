@@ -12,3 +12,4 @@ out/
 *.onnx
 .pytest_cache/
 *.log
+*.engine
