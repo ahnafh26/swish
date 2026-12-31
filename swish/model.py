@@ -22,9 +22,14 @@ def features(r):
     x, d = np.clip(r["x"], -0.8, 0.8), np.clip(r["depth"], -0.8, 0.8)
     al, ac = np.clip(r["along"], -0.9, 0.9), np.clip(r["across"], -0.4, 0.4)
     left = min(max(r["left"], 0.0), 1.4)
+    # the same x read from the last few pictures alone, see engine.glance
+    none = r["gx"] is None
+    g = x if none else np.clip(r["gx"], -0.8, 0.8)
+    gap, late = np.clip(g - x, -0.4, 0.4), 0.0 if none else np.clip(r["gt"], -0.2, 0.2)
     return np.array([np.log(p / (1 - p)), x, abs(x), d, abs(d), al, abs(al), ac, abs(ac), np.hypot(x, d),
                      r["off"], abs(r["off"]), min(r["sd_along"], 0.5), min(r["sd_across"], 0.3), left, left * left,
-                     (r["angle"] - 47) / 8, r["dist"] - 7.6, min(r["rms"], 3.0), min(r["n"], 40) / 20])
+                     (r["angle"] - 47) / 8, r["dist"] - 7.6, min(r["rms"], 3.0), min(r["n"], 40) / 20,
+                     g, abs(g), gap, abs(gap), late, abs(late)])
 
 
 class Model:

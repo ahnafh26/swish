@@ -31,8 +31,10 @@ URL = "https://github.com/RobRomijnders/RNN_basketball/raw/HEAD/data/seq_all.csv
 OUT = ROOT / "data/tracked"
 FT = 0.3048
 LEFTS = (1.3, 1.15, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.04)
-# errors of one broadcast, picked so that makes land as spread out as in our clips
-ERR = dict(px=0.6, C=(0.10, 0.9, 0.25), rim=(0.5, 2.5), feet=0.45, drift=0.4)
+# errors of one broadcast. Makes still land wider than in our clips (11 cm against 8
+# along the court), which is the tracking's own error
+ERR = dict(px=0.6, C=(0.10, 0.9, 0.25), rim=(0.3, 1.2), feet=0.45, drift=0.2)
+BIAS = 0.033    # metres the tracking puts makes short of the middle, along the court
 
 
 def get():
@@ -102,7 +104,7 @@ def film(shot, like, rng):
         last = n
         sd = np.where(conf[:n] < 0.3, 2.0, 1.0) * np.where(t[:n] < 0.05, 5.0, 1.0)
         fit.update(t[:n], poses[:n], uv[:n], sd)
-        rows.append(row_of(fit, like["side"], dist, t[n - 1], n))
+        rows.append(row_of(fit, like["side"], dist, t[n - 1], n, track=(t[:n], poses[:n], uv[:n], conf[:n])))
     return rows
 
 
@@ -116,12 +118,13 @@ if __name__ == "__main__":
     k, n = map(int, sys.argv[2].split("/"))
     limit = int(sys.argv[3]) if len(sys.argv) > 3 else None
     arcs = pickle.load(open(OUT / "arcs.pkl", "rb"))[:limit]
-    clips = [r for r in pickle.load(open(ROOT / "data/shots_train.pkl", "rb")) + pickle.load(open(ROOT / "data/shots_test.pkl", "rb"))
+    clips = [r for r in [r for s in ("train", "more") for r in pickle.load(open(ROOT / f"data/shots_{s}.pkl", "rb"))]
              if "rows" in r and not r["lost"] and r["rows"][-1]["left"] < 0.3]
     at = np.array([r["p_ref"][:2] for r in clips])
     rng, out = np.random.default_rng(k), []
     for i in range(k, len(arcs), n):
         a = arcs[i]
+        a = {**a, "p": a["p"] + [BIAS, 0, 0]}
         p = a["p"][0, :2]
         # a mirrored shot is just as good, half of them are flipped
         if rng.random() < 0.5:

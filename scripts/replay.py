@@ -16,6 +16,8 @@ import numpy as np  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from swish.engine import Engine  # noqa: E402
+from swish.release import Release  # noqa: E402
+from swish.result import Result  # noqa: E402
 
 THREE = 5.9     # metres; feet closer than this are not the labelled three
 
@@ -40,7 +42,7 @@ def record(path):
 
 
 def one(r):
-    e = Engine.load()
+    e = Engine(result=Result.load(), spot=Release.load())       # the chance comes later, train_call.py
     err = None
     try:
         for fr in record(r["path"]):
@@ -65,7 +67,7 @@ def cached(split):
 if __name__ == "__main__":
     split = sys.argv[1]
     rows, t0 = cached(split), time.time()
-    with ProcessPoolExecutor(8) as ex:
+    with ProcessPoolExecutor(6) as ex:
         res = list(ex.map(one, rows, chunksize=2))
     pickle.dump(res, open(ROOT / f"data/shots_{split}{sys.argv[2] if len(sys.argv) > 2 else ''}.pkl", "wb"))
     ok = [r for r in res if "rows" in r]

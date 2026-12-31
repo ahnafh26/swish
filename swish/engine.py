@@ -250,6 +250,28 @@ class Engine:
         d = np.array([rim_px(e["hoop"], side) for e in es]) - p
         return np.clip(np.median(d, 0), -30, 30)
 
+    def rim_shifts(self, es, poses):
+        """The same per frame, from the rim seen within a sixth of a second of it.
+
+        The rim is the one thing the ball is judged against, so a camera pose that
+        drifts by a pixel or two must not move the ball relative to it.
+        """
+        side, C, roll = self.view
+        d = np.full((len(es), 2), np.nan)
+        got = [i for i, e in enumerate(es) if e["hoop"] is not None]
+        if got:
+            d[got] = [rim_px(es[i]["hoop"], side) for i in got]
+            d -= cam.project(poses, C, roll, np.repeat(RIM[None], len(es), 0))
+        usual = self.rim_shift()
+        d[np.abs(d - usual).max(1) > 40] = np.nan
+        t, ok = np.array([e["t"] for e in es]), ~np.isnan(d[:, 0])
+        out = np.repeat(usual[None], len(es), 0)
+        for i in range(len(es)):
+            k = ok & (np.abs(t - t[i]) < 0.171)
+            if k.sum() >= 2:
+                out[i] = np.median(d[k], 0)
+        return out
+
     # ---- release ---------------------------------------------------------
     def _free(self, e):
         """Is the ball clear of every player's body?"""
@@ -534,15 +556,16 @@ class Engine:
     def _refit(self, s, e):
         es = s.entries
         ts = np.array([g["t"] for g in es]) - s.release
-        s.shift = self.rim_shift()
-        uv = np.array([g["ball"][:2] for g in es]) - s.shift
         conf = np.array([g["ball"][3] for g in es])
         poses = self._poses(es)
+        shifts = self.rim_shifts(es, poses)
+        s.shift = shifts[-1]
+        uv = np.array([g["ball"][:2] for g in es]) - shifts
         s.fit.update(ts, poses, uv, self.prior.px * np.where(conf < 0.3, 2.0, 1.0)
                      * np.where(ts < 0.05, 5.0, 1.0))      # fingertips may still be pushing
         s.track = ts, poses, uv, conf
         s.arrival = s.release + _rim_time(s.fit.x)
-        row = row_of(s.fit, s.side, s.dist, e["t"] - s.release, len(es), self.sims)
+        row = row_of(s.fit, s.side, s.dist, e["t"] - s.release, len(es), self.sims, s.track)
         row["t"], p = e["t"], row["sim"]
         row["p"] = float(self.model(row)) if self.model else p
         s.log.append(row)
@@ -635,16 +658,37 @@ def usual(dist):
     return float(1 / (1 + np.exp(-(LINE[0] + LINE[1] * (d - 7.5)))))
 
 
-def row_of(fit, side, dist, flown, n, sims=300):
-    """The forecast of one fit as plain numbers."""
+def row_of(fit, side, dist, flown, n, sims=300, track=None):
+    """The forecast of one fit as plain numbers. track: times, poses, pixels, conf."""
     p, hit = fit.probability(sims)
     land, cov = fit.landing()
     court = fit.axes.T @ land
-    return dict(x=court[0], depth=court[1] * cam.world_sign(side), flown=flown, sim=p, hit=hit,
-                along=land[0], across=land[1], sd_along=np.sqrt(max(cov[0, 0], 0)),
-                sd_across=np.sqrt(max(cov[1, 1], 0)), dist=dist, rms=fit.rms, n=n,
-                left=_rim_time(fit.x) - flown, off=float(fit.axes[0, 1]) * cam.world_sign(side),
-                angle=np.degrees(np.arctan2(fit.x[5], np.hypot(*fit.x[3:5]))))
+    row = dict(x=court[0], depth=court[1] * cam.world_sign(side), flown=flown, sim=p, hit=hit,
+               along=land[0], across=land[1], sd_along=np.sqrt(max(cov[0, 0], 0)),
+               sd_across=np.sqrt(max(cov[1, 1], 0)), dist=dist, rms=fit.rms, n=n,
+               left=_rim_time(fit.x) - flown, off=float(fit.axes[0, 1]) * cam.world_sign(side),
+               angle=np.degrees(np.arctan2(fit.x[5], np.hypot(*fit.x[3:5]))))
+    g = glance(fit.C, fit.roll, *track) if track else None
+    row["gx"], row["gt"] = (g[0] * cam.world_sign(side), g[1] - row["left"]) if g else (None, None)
+    return row
+
+
+def glance(C, roll, ts, poses, uv, conf, win=0.171):
+    """Where the ball is heading straight from the last few pictures: metres to the
+    right of the rim when it comes down to it, and how long that takes."""
+    k = ts >= ts[-1] - win
+    if k.sum() < 4:
+        return None
+    ts, poses, conf = ts[k] - ts[-1], poses[k], conf[k]
+    size = np.linalg.norm(C - RIM) / np.exp(poses[:, 2])        # metres a pixel at the rim
+    q = (uv[k] - cam.project(poses, C, roll, np.repeat(RIM[None], len(ts), 0))) * size[:, None]
+    w = np.where(conf < 0.3, 0.5, 1.0)
+    x, y = np.polyfit(ts, q[:, 0], 1, w=w), np.polyfit(ts, q[:, 1] - 4.5 * ts * ts, 1, w=w)
+    d = y[0] ** 2 - 18 * y[1]
+    if d < 0:
+        return None
+    t = float(np.clip((np.sqrt(d) - y[0]) / 9, 0, 1.5))
+    return float(np.polyval(x, t)), t
 
 
 def rim_px(box, side):
