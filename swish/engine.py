@@ -36,6 +36,8 @@ class Shot:
     calls: dict = field(default_factory=dict)       # "release" and "lock"
     over: bool = False
     lost: bool = False
+    shift: np.ndarray = None        # picture offset of the rim, see Engine.rim_shift
+    track: tuple = None             # times, poses, ball pixels used in the last fit
 
 
 class Engine:
@@ -204,6 +206,21 @@ class Engine:
             out.append(e["q"] + (w[:, None] * kd).sum(0) / w.sum())
         return np.array(out)
 
+    def rim_shift(self):
+        """How far the rim we see sits from where the camera solve puts it.
+
+        The solve is pinned to the floor and is a few pixels off up in the air,
+        differently in each arena. The ball gets the same shift taken out.
+        """
+        es = [e for e in list(self.h)[-150:] if e["q"] is not None and e["hoop"] is not None
+              and e["hoop"][4] > 0.5][::4]
+        if len(es) < 4:
+            return np.zeros(2)
+        side, C, roll = self.view
+        p = cam.project(self._poses(es), C, roll, np.repeat(RIM[None], len(es), 0))
+        d = np.array([rim_px(e["hoop"], side) for e in es]) - p
+        return np.clip(np.median(d, 0), -30, 30)
+
     # ---- release ---------------------------------------------------------
     def _free(self, e):
         """Is the ball clear of every player's body?"""
@@ -323,13 +340,13 @@ class Engine:
         poses = self._poses(es)
         t0 = es[0]["t"]
         fit = ShotFit(C, roll, ref, self.prior)
-        uv = np.array([g["ball"][:2] for g in es])
+        uv = np.array([g["ball"][:2] for g in es]) - self.rim_shift()
         try:
             fit.update([g["t"] - t0 for g in es], poses, uv)
         except np.linalg.LinAlgError:
             return False
         land = fit.landing()[0]
-        speed = np.linalg.norm(fit.x[3:])
+        speed = np.linalg.norm(fit.x[3:6])
         if fit.rms > 2.2 or np.abs(land).max() > 1.3 or not 4 < speed < 16 or fit.x[5] < 2:
             return False
         # walk back to the frame where the path and the ball part ways
@@ -338,8 +355,9 @@ class Engine:
             g = self.h[k]
             if g["ball"] is None or g["q"] is None:
                 continue
-            p = ph.flight(fit.x[None, :3], fit.x[None, 3:], [g["t"] - t0])[0]
-            if np.linalg.norm(cam.project(self._poses([g]), C, roll, p) - g["ball"][:2]) > 5:
+            p = fit.at([g["t"] - t0])[0]
+            if np.linalg.norm(cam.project(self._poses([g]), C, roll, p) + self.rim_shift()
+                              - g["ball"][:2]) > 5:
                 break
             k0 = k
         s = Shot(self.h[k0]["t"], e["t"], side, dist, feet, ShotFit(C, roll, ref, self.prior))
@@ -377,8 +395,8 @@ class Engine:
         b = e["f"].of(BALL)
         if not len(b):
             return None
-        at = ph.flight(s.fit.x[None, :3], s.fit.x[None, 3:], [e["t"] - s.release])[0]
-        at = cam.project(self._poses([e]), self.view[1], self.view[2], at)[0]
+        at = s.fit.at([e["t"] - s.release])[0]
+        at = cam.project(self._poses([e]), self.view[1], self.view[2], at)[0] + s.shift
         c = np.stack([(b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2,
                       (b[:, 2] - b[:, 0] + b[:, 3] - b[:, 1]) / 4, b[:, 4]], 1)
         d = np.linalg.norm(c[:, :2] - at, axis=1)
@@ -389,9 +407,12 @@ class Engine:
     def _refit(self, s, e):
         es = s.entries
         ts = np.array([g["t"] for g in es]) - s.release
-        uv = np.array([g["ball"][:2] for g in es])
+        s.shift = self.rim_shift()
+        uv = np.array([g["ball"][:2] for g in es]) - s.shift
         conf = np.array([g["ball"][3] for g in es])
-        s.fit.update(ts, self._poses(es), uv, self.prior.px * np.where(conf < 0.3, 2.0, 1.0))
+        poses = self._poses(es)
+        s.fit.update(ts, poses, uv, self.prior.px * np.where(conf < 0.3, 2.0, 1.0))
+        s.track = ts, poses, uv, conf
         p, hit = s.fit.probability(self.sims)
         land, cov = s.fit.landing()
         s.arrival = s.release + _rim_time(s.fit.x)
@@ -429,8 +450,8 @@ class Engine:
         side, C, roll = self.view
         if s.hop and len(s.hop) >= 3 and s.hop_fit is not None:
             # a sudden change of path is the next touch of the rim
-            X = ph.flight(s.hop_fit.x[None, :3], s.hop_fit.x[None, 3:], [e["t"] - s.hop[0]["t"]])[0]
-            if np.linalg.norm(cam.project(self._poses([e]), C, roll, X) - [x, y]) > 0.28 * w:
+            X = s.hop_fit.at([e["t"] - s.hop[0]["t"]])[0]
+            if np.linalg.norm(cam.project(self._poses([e]), C, roll, X) + s.shift - [x, y]) > 0.28 * w:
                 s.hop, s.hop_fit = [], None
                 s.hops += 1
         s.hop.append(e)
@@ -439,7 +460,7 @@ class Engine:
         try:
             f = ShotFit.bounce(C, roll, s.fit.axes, self.prior)
             f.update([g["t"] - s.hop[0]["t"] for g in s.hop], self._poses(s.hop),
-                     [g["ball"][:2] for g in s.hop], iters=10)
+                     np.array([g["ball"][:2] for g in s.hop]) - s.shift, iters=10)
             # fly on from where the ball is now
             dt = e["t"] - s.hop[0]["t"]
             now = f.x[5] - 9.8 * dt
@@ -473,9 +494,9 @@ def _iou(a, b):
 
 def _rim_time(x):
     """Seconds from release until the ball comes down to rim height."""
-    p, v = x[None, :3], x[None, 3:]
+    p, v = x[None, :3], x[None, 3:6]
     for i in range(240):
-        p, v = ph.step(p, v, 1 / 60)
+        p, v = ph.step(p, v, 1 / 60, x[6:7])
         if v[0, 2] < 0 and p[0, 2] < ph.RIM_Z:
             return (i + 1) / 60
     return 4.0

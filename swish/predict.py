@@ -19,17 +19,20 @@ class Prior:
     angle_sd: float = 5.0
     p0_sd: np.ndarray = field(default_factory=lambda: np.array([0.45, 0.45, 0.35]))
     px: float = 2.0         # ball centre noise
+    lift: float = ph.LIFT
+    lift_sd: float = 0.003  # spin differs from shot to shot
     rest: tuple = (0.55, 0.08)
     fric: tuple = (0.25, 0.10)
 
 
-def _fly(p0, v0, ts, h=1 / 30):
+def _fly(x, ts, h=1 / 30):
     """Positions at ts (increasing, >= 0) and the crossing of rim height."""
-    pos = ph.flight(p0, v0, ts, h=1 / 60)
+    p0, v0, lift = x[:, :3], x[:, 3:6], x[:, 6]
+    pos = ph.flight(p0, v0, ts, h=1 / 60, lift=lift)
     p, v = p0.copy(), v0.copy()
     cross = np.full((len(p0), 2), np.nan)
     for _ in range(90):
-        q, w = ph.step(p, v, h)
+        q, w = ph.step(p, v, h, lift)
         now = np.isnan(cross[:, 0]) & (w[:, 2] < 0) & (q[:, 2] < ph.RIM_Z)
         if now.any():
             f = (p[:, 2] - ph.RIM_Z) / np.maximum(p[:, 2] - q[:, 2], 1e-9)
@@ -53,7 +56,7 @@ class ShotFit:
         self.axes = np.array([u, [-u[1], u[0]]])     # along the shot, across it
         tgt = self.axes.T @ self.prior.aim
         self.x = np.concatenate([self.p_ref, ph.aim(
-            self.p_ref, [tgt[0], tgt[1], ph.RIM_Z], self.prior.angle)[0]])
+            self.p_ref, [tgt[0], tgt[1], ph.RIM_Z], self.prior.angle)[0], [self.prior.lift]])
         self.cov = None
 
     @classmethod
@@ -63,14 +66,15 @@ class ShotFit:
         f.C, f.roll, f.axes, f.cov = np.asarray(C, float), roll, axes, None
         f.p_ref = np.array([0.0, 0.0, ph.RIM_Z + 0.15])
         f.prior = Prior(aim=np.zeros(2), aim_sd=np.array([0.45, 0.35]), angle=80.0, angle_sd=60.0,
-                        p0_sd=np.array([0.22, 0.22, 0.15]), px=prior.px, rest=prior.rest, fric=prior.fric)
-        f.x = np.concatenate([f.p_ref, [0.05, 0.0, 2.5]])
+                        p0_sd=np.array([0.22, 0.22, 0.15]), px=prior.px, rest=prior.rest, fric=prior.fric,
+                        lift=0.0, lift_sd=0.004)
+        f.x = np.concatenate([f.p_ref, [0.05, 0.0, 2.5, 0.0]])
         return f
 
     def _res(self, x, ts, poses, uv, sd):
-        """x (K, 6) -> residuals (K, M)."""
+        """x (K, 7) -> residuals (K, M)."""
         pr = self.prior
-        pos, cross = _fly(x[:, :3], x[:, 3:], ts)
+        pos, cross = _fly(x, ts)
         k = len(x)
         out = []
         if len(ts):
@@ -80,6 +84,7 @@ class ShotFit:
         out.append((x[:, :3] - self.p_ref) / pr.p0_sd)
         ang = np.degrees(np.arctan2(x[:, 5], np.hypot(x[:, 3], x[:, 4])))
         out.append((ang[:, None] - pr.angle) / pr.angle_sd)
+        out.append((x[:, 6:7] - pr.lift) / pr.lift_sd)
         return np.concatenate(out, 1)
 
     def update(self, ts, poses, uv, sd=None, iters=6):
@@ -88,7 +93,7 @@ class ShotFit:
         poses = np.asarray(poses, float).reshape(-1, 3)
         sd = np.full(len(ts), self.prior.px) if sd is None else np.asarray(sd, float)
         x = self.x.copy()
-        eps = np.array([1e-3] * 3 + [1e-3] * 3)
+        eps = np.array([1e-3] * 6 + [1e-4])
         m = 2 * len(ts)
         lam, last = 1e-6, None
         for _ in range(iters):
@@ -100,19 +105,23 @@ class ShotFit:
             dx = -np.linalg.solve(A + lam * np.diag(np.diag(A)), (J * w[:, None]).T @ r0)
             # keep a wild first step on the court
             x = x + np.clip(dx, -3, 3)
-            x[3:] = np.clip(x[3:], -17, 17)
+            x[3:6] = np.clip(x[3:6], -17, 17)
             if np.abs(dx).max() < 1e-4:
                 break
         self.x, self.cov = x, np.linalg.inv(A)
         self.rms = float(np.sqrt(np.mean(r0[:m] ** 2))) if m else 0.0
         return self
 
+    def at(self, ts):
+        """Fitted ball positions at times ts, shape (1, len(ts), 3)."""
+        return ph.flight(self.x[None, :3], self.x[None, 3:6], ts, lift=self.x[6:7])
+
     def landing(self):
         """Mean and sd of the crossing point, (along, across) the shot, metres."""
-        eps = 1e-3
-        X = np.vstack([self.x, self.x + eps * np.eye(6)])
-        c = _fly(X[:, :3], X[:, 3:], [])[1] @ self.axes.T
-        J = ((c[1:] - c[0]) / eps).T
+        eps = np.array([1e-3] * 6 + [1e-4])
+        X = np.vstack([self.x, self.x + np.diag(eps)])
+        c = _fly(X, [])[1] @ self.axes.T
+        J = ((c[1:] - c[0]) / eps[:, None]).T
         return c[0], J @ self.cov @ J.T
 
     def probability(self, n=400, seed=0, extra_sd=0.0):
@@ -120,11 +129,11 @@ class ShotFit:
         rng = np.random.default_rng(seed)
         val, vec = np.linalg.eigh((self.cov + self.cov.T) / 2)
         L = vec * np.sqrt(np.clip(val, 0, 4))
-        X = self.x + rng.normal(size=(n, 6)) @ L.T
+        X = self.x + rng.normal(size=(n, 7)) @ L.T
         if extra_sd:
             # leftover bias of the camera solve: shift the whole path a little
             X[:, :2] += rng.normal(0, extra_sd, (n, 2))
         pr = self.prior
-        r = ph.simulate(X[:, :3], X[:, 3:], np.clip(rng.normal(*pr.rest, n), 0.3, 0.8),
-                        np.clip(rng.normal(*pr.fric, n), 0.0, 0.6), dt=0.004)
+        r = ph.simulate(X[:, :3], X[:, 3:6], np.clip(rng.normal(*pr.rest, n), 0.3, 0.8),
+                        np.clip(rng.normal(*pr.fric, n), 0.0, 0.6), dt=0.004, lift=X[:, 6])
         return float(r["made"].mean()), float(r["hit"].mean())

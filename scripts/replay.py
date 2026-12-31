@@ -16,6 +16,10 @@ from swish.engine import Engine  # noqa: E402
 THREE = 5.9     # metres; feet closer than this are not the labelled three
 
 
+def e_view(s):
+    return s.fit.C, s.fit.roll
+
+
 def one(r, **kw):
     f = (ROOT / "data/cache" / r["path"]).with_suffix(".pkl")
     e = Engine(**kw)
@@ -30,8 +34,8 @@ def one(r, **kw):
     out = dict(path=r["path"], game=r["game"], make=int(r["make"]), title=r["title"], err=err,
                n_shots=len(e.shots), n_threes=len(found))
     if s:
-        out.update(release=s.release, seen=s.seen, dist=s.dist, side=s.side, arrival=s.arrival,
-                   seen_made=s.seen_made, rows=[x for x in s.log if "stale" not in x])
+        out.update(release=s.release, seen=s.seen, dist=s.dist, u=(s.fit.axes[0]).tolist(), side=s.side, arrival=s.arrival,
+                   seen_made=s.seen_made, lost=s.lost, track=s.track, C=e_view(s), p_ref=s.fit.p_ref, shift=s.shift, rows=[x for x in s.log if "stale" not in x])
     return out
 
 

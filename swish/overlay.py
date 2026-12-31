@@ -3,7 +3,6 @@ import cv2
 import numpy as np
 
 from . import camera as cam
-from . import physics as ph
 
 WHITE, GREY, DARK = (255, 255, 255), (170, 170, 170), (24, 20, 18)
 COLOR = {"IN": (96, 200, 60), "OUT": (70, 70, 235), "TOO CLOSE": (40, 180, 245)}
@@ -26,8 +25,8 @@ def path(img, shot, pose, view):
     ts = np.arange(0, shot.arrival - shot.release + 1e-6, 1 / 30)
     if len(ts) < 2:
         return
-    X = ph.flight(shot.fit.x[None, :3], shot.fit.x[None, 3:], ts)[0]
-    p = cam.project(np.repeat(pose[None], len(X), 0), C, roll, X)
+    X = shot.fit.at(ts)[0]
+    p = cam.project(np.repeat(pose[None], len(X), 0), C, roll, X) + shot.shift
     for i in range(len(p) - 1):
         flown = ts[i] < now
         if flown or i % 2 == 0:

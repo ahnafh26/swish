@@ -18,26 +18,30 @@ DRAG = 0.0180           # 0.5 * rho * Cd * area / mass
 LIFT = 0.0100           # backspin (Magnus), same units, measured on real flights
 
 
-def accel(v):
-    """v (..., 3) -> acceleration with gravity, drag and backspin lift."""
+def accel(v, lift=None):
+    """v (..., 3) -> acceleration with gravity, drag and backspin lift.
+
+    lift: one number per ball, or None for the usual spin.
+    """
+    lift = LIFT if lift is None else np.asarray(lift)[..., None]
     sp = np.linalg.norm(v, axis=-1, keepdims=True)
     up = np.zeros_like(v)
     up[..., 2] = 1.0
     vh = v / np.maximum(sp, 1e-9)
     # lift is perpendicular to v, in the vertical plane of flight, pointing up
     perp = up - (up * vh).sum(-1, keepdims=True) * vh
-    a = -DRAG * sp * v + LIFT * sp**2 * perp
+    a = -DRAG * sp * v + lift * sp**2 * perp
     a[..., 2] -= G
     return a
 
 
-def step(p, v, dt):
+def step(p, v, dt, lift=None):
     """One RK2 step (dt may be negative)."""
-    vm = v + 0.5 * dt * accel(v)
-    return p + dt * vm, v + dt * accel(vm)
+    vm = v + 0.5 * dt * accel(v, lift)
+    return p + dt * vm, v + dt * accel(vm, lift)
 
 
-def flight(p0, v0, ts, h=1 / 60):
+def flight(p0, v0, ts, h=1 / 60, lift=None):
     """Positions of K balls at times ts relative to p0/v0, no contacts.
 
     p0, v0: (K, 3). Returns (K, len(ts), 3).
@@ -52,13 +56,13 @@ def flight(p0, v0, ts, h=1 / 60):
             rest = abs(ts[i]) - t
             n = int(np.ceil(rest / h - 1e-9))
             for _ in range(n):
-                p, v = step(p, v, sign * rest / n)
+                p, v = step(p, v, sign * rest / n, lift)
             t = abs(ts[i])
             out[:, i] = p
     return out
 
 
-def simulate(p0, v0, rest=0.55, fric=0.25, dt=0.002, tmax=4.5):
+def simulate(p0, v0, rest=0.55, fric=0.25, dt=0.002, tmax=4.5, lift=None):
     """Fly K balls until they drop in or fall below the rim.
 
     rest/fric may be scalars or (K,). Returns made, hit (touched rim or board),
@@ -67,6 +71,7 @@ def simulate(p0, v0, rest=0.55, fric=0.25, dt=0.002, tmax=4.5):
     """
     p, v = p0.astype(float).copy(), v0.astype(float).copy()
     k = len(p)
+    lift = np.broadcast_to(LIFT if lift is None else lift, k).astype(float)
     rest = np.broadcast_to(rest, k).astype(float)
     fric = np.broadcast_to(fric, k).astype(float)
     made, done, hit = (np.zeros(k, bool) for _ in range(3))
@@ -78,7 +83,7 @@ def simulate(p0, v0, rest=0.55, fric=0.25, dt=0.002, tmax=4.5):
         # big steps while every live ball is far from the hoop
         far = np.linalg.norm(p[i] - [0, 0, RIM_Z], axis=1).min() - 1.3
         h = float(np.clip(far / 14, dt, 1 / 60))
-        q, w = step(p[i], v[i], h)
+        q, w = step(p[i], v[i], h, lift[i])
         t += h
         j = np.where(np.abs(q - [0, 0, RIM_Z]).max(1) < 1.6)[0]
         if len(j):
