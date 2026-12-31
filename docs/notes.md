@@ -39,3 +39,9 @@ Ranking score 0.3 s before the rim on games left out (0.5 is a coin flip):
 
 The camera pose drifts by a pixel or two. That moved the ball against the rim by about 5 cm, which is
 as much as the gap between a make and a miss. Lining every frame up with the rim it shows takes it out.
+
+## When is the release seen?
+
+Checked by eye on 20 random training shots where the alert fired, frame by frame. In 17 the alert came on
+the first frame with the ball clear of the fingers, in one a frame early, in one a frame late. One was too
+blurred to tell. Over all training shots the alert fires at all on about 90%.
