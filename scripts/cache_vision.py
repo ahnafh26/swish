@@ -1,45 +1,88 @@
-"""Run the vision stage over a list of clips once and store the result.
+"""Run the vision stage over clips once and store the result.
 
-    python scripts/cache_vision.py train 40      # split, max clips per game
+    python scripts/cache_vision.py train more           # which splits
+    python scripts/cache_vision.py more --part 0/2      # share the work
+
+A clip is left as soon as its three has been seen to go in or out.
 """
-import collections
+import argparse
 import csv
+import os
 import pickle
 import sys
 import time
 from pathlib import Path
 
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from swish.vision import Eyes, ahead, frames  # noqa: E402
+import cv2  # noqa: E402
+
+from swish.engine import Engine  # noqa: E402
+from swish.vision import H, W, Eyes, ahead, frames  # noqa: E402
 
 OUT = ROOT / "data/cache"
+THREE, BATCH = 5.9, 8
+
+
+def look(eyes, path):
+    """Frames of one clip, detected in batches."""
+    batch = []
+    for t, img in ahead(frames(path)):
+        batch.append((t, img if img.shape[:2] == (H, W) else cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)))
+        if len(batch) == BATCH:
+            yield from done(eyes, batch)
+            batch = []
+    if batch:
+        yield from done(eyes, batch)
+
+
+def done(eyes, batch):
+    for (t, img), boxes in zip(batch, eyes.spot([i for _, i in batch])):
+        yield eyes.look(img, t, boxes)
 
 
 def cache(eyes, path, out):
-    if out.exists():
-        return
     eyes.reset()
-    rec = [eyes.look(img, t) for t, img in ahead(frames(path))]
+    eng, rec = Engine.load(), []
+    for f in look(eyes, path):
+        rec.append(f)
+        eng.feed(f)
+        s = eng.shots[-1] if eng.shots else None
+        if s and s.dist > THREE and s.seen_made is not None and f.t > s.arrival + 1.5:
+            break
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp")
     with open(tmp, "wb") as f:
         pickle.dump(rec, f, protocol=5)
     tmp.replace(out)
+    return len(rec)
 
 
 if __name__ == "__main__":
-    split, cap = sys.argv[1], int(sys.argv[2])
-    rows = [r for r in csv.DictReader(open(ROOT / "clips/shots.csv", encoding="utf8")) if r["split"] == split]
-    n = collections.Counter()
-    todo = []
-    for r in rows:
-        n[r["game"]] += 1
-        if n[r["game"]] <= cap:
-            todo.append((n[r["game"]], r["path"]))
-    todo.sort()          # one clip per game at a time, so a partial run is balanced
-    eyes, t0 = Eyes(), time.time()
-    for i, (_, p) in enumerate(todo):
-        cache(eyes, ROOT / "clips/bard" / p, (OUT / p).with_suffix(".pkl"))
-        if i % 10 == 9:
-            print(i + 1, "/", len(todo), round(time.time() - t0), "s", flush=True)
+    a = argparse.ArgumentParser()
+    a.add_argument("splits", nargs="+")
+    a.add_argument("--part", default="0/1")
+    a = a.parse_args()
+    k, n = map(int, a.part.split("/"))
+    cv2.setNumThreads(3)
+    count, todo = {}, []
+    for r in csv.DictReader(open(ROOT / "clips/shots.csv", encoding="utf8")):
+        if r["split"] in a.splits:
+            count[r["game"]] = count.get(r["game"], 0) + 1
+            todo.append((count[r["game"]], r["path"]))
+    todo = [p for _, p in sorted(todo)][k::n]      # a few from every game first
+    eyes, t0, frames_done, i = Eyes(), time.time(), 0, 0
+    for p in todo:
+        src, out = ROOT / "clips/bard" / p, (OUT / p).with_suffix(".pkl")
+        while not src.exists() and (ROOT / "clips/bard").exists() and time.time() - t0 < 3600:
+            time.sleep(5)                          # still downloading
+        if out.exists() or not src.exists():
+            continue
+        try:
+            frames_done += cache(eyes, src, out)
+        except Exception as e:
+            print("failed", p, repr(e), flush=True)
+        i += 1
+        if i % 20 == 0:
+            print(i, "of", len(todo), round(time.time() - t0), "s,", round(frames_done / (time.time() - t0), 1), "frames/s", flush=True)

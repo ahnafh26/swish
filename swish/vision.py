@@ -12,6 +12,7 @@ import numpy as np
 
 from .camera import H, W
 from .lines import side_of, snap
+from .nets import Net, load, prepare, unpad
 
 ROOT = Path(__file__).resolve().parent.parent
 BALL, HOOP, PLAYER, REF = range(4)
@@ -33,9 +34,8 @@ class Frame:
 
 class Eyes:
     def __init__(self, models=ROOT / "models", device=0, court_every=6):
-        from ultralytics import YOLO
-        self.ball = YOLO(str(Path(models) / "ball.pt"))
-        self.court = YOLO(str(Path(models) / "court.pt"))
+        self.ball = Net(Path(models) / "ball.pt", device, conf=0.08)
+        self.court = Net(Path(models) / "court.pt", device, conf=0.05)
         self.device, self.every = device, court_every
         self.reset()
 
@@ -43,15 +43,16 @@ class Eyes:
         self.prev = self.prev_boxes = self.prev_look = None
         self.n = self.blind = 0
 
-    def look(self, img, t):
+    def spot(self, imgs):
+        """Ball, hoops and players in a batch of 1280x720 pictures."""
+        return [unpad(q).astype(float) for q in self.ball(load(imgs, self.device))]
+
+    def look(self, img, t, boxes=None):
         """One frame (any size, BGR) -> Frame."""
         if img.shape[:2] != (H, W):
             img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
-        half = self.device != "cpu"
-        r = self.ball.predict(img, imgsz=1280, conf=0.08, iou=0.5, half=half,
-                              device=self.device, verbose=False)[0].boxes
-        boxes = np.concatenate([r.xyxy.cpu().numpy(), r.conf.cpu().numpy()[:, None],
-                                r.cls.cpu().numpy()[:, None]], 1).astype(float)
+        if boxes is None:
+            boxes = self.spot([img])[0]
         f = Frame(t, boxes)
         gray = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (W // 2, H // 2),
                           interpolation=cv2.INTER_AREA)
@@ -70,15 +71,24 @@ class Eyes:
             self.blind = 0
         self.prev_look = look
         if self.n % self.every == 0 or f.cut:
-            k = self.court.predict(img, imgsz=960, conf=0.05, half=half, device=self.device,
-                                   verbose=False)[0]
             hoop = f.of(HOOP, 0.3)
-            if len(k.boxes) and len(hoop):
-                pts = k.keypoints.data[int(k.boxes.conf.argmax())].cpu().numpy()
+            k = self._court(img) if len(hoop) else ()
+            if len(k):
+                pts = k[k[:, 4].argmax(), 6:].reshape(-1, 3)
                 f.lines = snap(img, pts, side_of(hoop[hoop[:, 4].argmax()]), boxes[boxes[:, 5] != HOOP])
         self.prev, self.prev_boxes = gray, boxes
         self.n += 1
         return f
+
+    def _court(self, img):
+        """Court markings, looked for at three quarters of the size."""
+        small = np.full((544, 960, 3), 114, np.uint8)
+        small[2:542] = cv2.resize(img, (960, 540), interpolation=cv2.INTER_LINEAR)
+        k = self.court(prepare([small], self.device))[0]
+        k[:, 7::3] -= 2
+        k[:, 6::3] *= 4 / 3
+        k[:, 7::3] *= 4 / 3
+        return k
 
     def _flow(self, gray, boxes):
         """Background motion since the last frame, measured at half size."""

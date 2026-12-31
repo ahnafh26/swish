@@ -52,7 +52,7 @@ def main(splits):
         w.writerows(rows)
     order.sort()            # a few from every game first
     failed = 0
-    with cf.ThreadPoolExecutor(6) as ex:
+    with cf.ThreadPoolExecutor(2) as ex:
         jobs = [ex.submit(get, p) for _, p in order]
         for n, j in enumerate(jobs, 1):
             failed += j.exception() is not None

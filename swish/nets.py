@@ -16,7 +16,7 @@ class Net:
         from ultralytics import YOLO
         self.device = torch.device("cpu" if device == "cpu" else f"cuda:{device}")
         self.half = self.device.type == "cuda"
-        m = YOLO(str(weights)).model.to(self.device).eval().fuse()
+        m = YOLO(str(weights)).model.to(self.device).eval().fuse(verbose=False)
         self.m = m.half() if self.half else m.float()
         self.nc, self.conf, self.iou = len(m.names), conf, iou
         self.kpt = getattr(m, "kpt_shape", None)
@@ -31,13 +31,18 @@ class Net:
 
 
 @torch.inference_mode()
-def load(imgs, device=0):
-    """1280x720 BGR pictures -> one padded RGB batch between 0 and 1."""
+def prepare(imgs, device=0):
+    """BGR pictures of one size (sides divisible by 32) -> RGB batch, 0 to 1."""
     dev = torch.device("cpu" if device == "cpu" else f"cuda:{device}")
     x = torch.from_numpy(np.ascontiguousarray(np.stack(imgs))).to(dev, non_blocking=True)
     x = x.flip(-1).permute(0, 3, 1, 2)
-    x = (x.half() if dev.type == "cuda" else x.float()) / 255
-    return torch.nn.functional.pad(x, (0, 0, 8, 8), value=114 / 255)     # 720 -> 736
+    return (x.half() if dev.type == "cuda" else x.float()) / 255
+
+
+@torch.inference_mode()
+def load(imgs, device=0):
+    """1280x720 pictures padded to 736 high."""
+    return torch.nn.functional.pad(prepare(imgs, device), (0, 0, 8, 8), value=114 / 255)
 
 
 def unpad(r):
