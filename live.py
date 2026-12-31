@@ -7,6 +7,7 @@
 Keep the swish window off the game itself. Press q to quit.
 """
 import argparse
+import json
 import time
 
 import cv2
@@ -39,6 +40,7 @@ def main():
     a.add_argument("--sure", default="80", choices=["70", "80", "90"], help="how sure to be before locking the call early")
     a.add_argument("--seconds", type=float, help="stop after this long")
     a.add_argument("--hide", action="store_true", help="no window, only print")
+    a.add_argument("--log", help="write every shot to this json file at the end")
     a = a.parse_args()
     cv2.setNumThreads(4)
     if a.video:
@@ -82,9 +84,21 @@ def main():
     n, lag = live.count, np.array(live.lag or [0])
     print(f"{n['done']} pictures in {time.time() - t0:.0f}s, {n['skipped']} skipped, "
           f"{1000 * np.median(lag):.0f} ms behind (worst 1%: {1000 * np.quantile(lag, 0.99):.0f} ms)")
+    went = {None: "?", True: "IN", False: "OUT"}
     for s in live.eng.shots:
         c = s.calls.get("lock")
-        print(f"  {s.dist / 0.3048:3.0f} ft  {c['call'] if c else 'no call':<8} went", {None: "?", True: "IN", False: "OUT"}[s.seen_made])
+        print(f"  {s.dist / 0.3048:3.0f} ft  {c['call'] if c else 'no call':<8} went", went[s.seen_made])
+    known = [(s.calls["lock"]["call"] == "IN") == s.seen_made for s in live.eng.shots
+             if "lock" in s.calls and s.seen_made is not None]
+    if known:
+        print(f"locked call right on {sum(known)} of {len(known)} shots whose result could be read")
+    if a.log:
+        r = lambda c: c and {k: round(float(v), 3) if isinstance(v, float) else v for k, v in c.items()}
+        rows = [dict(release=round(s.release, 2), feet=round(s.dist / 0.3048, 1), alert=s.hint and round(s.hint["t"], 2),
+                     seen=round(s.seen, 2), first=r(s.calls.get("release")), lock=r(s.calls.get("lock")),
+                     lost=s.lost, went=went[s.seen_made]) for s in live.eng.shots]
+        with open(a.log, "w") as f:
+            json.dump(dict(pictures=n, behind=float(np.median(lag)), worst=float(np.quantile(lag, 0.99)), shots=rows), f, indent=1)
 
 
 if __name__ == "__main__":

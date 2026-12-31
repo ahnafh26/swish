@@ -1,0 +1,34 @@
+from types import SimpleNamespace
+
+from swish.engine import LAST, Engine
+
+
+def rows(ps, start=1.2, step=0.1):
+    return [dict(p=p, t=k * step, flown=k * step, left=start - k * step) for k, p in enumerate(ps)]
+
+
+def calls(ps, **kw):
+    e, s = Engine(bar=(0.2, 0.8), **kw), SimpleNamespace(calls={})
+    for r in rows(ps):
+        e._call(s, r)
+    return s.calls
+
+
+def test_first_read_is_a_side():
+    c = calls([0.45, 0.55])
+    assert c["release"]["call"] == "OUT" and "lock" not in c
+
+
+def test_locks_when_sure_and_never_changes():
+    c = calls([0.5, 0.85, 0.1, 0.1])
+    assert c["lock"]["call"] == "IN" and c["lock"]["sure"] and c["lock"]["after"] == 0.1
+
+
+def test_every_shot_is_locked_before_the_rim():
+    c = calls([0.55] * 12)
+    assert c["lock"]["call"] == "IN" and not c["lock"]["sure"]
+    assert abs(c["lock"]["left"] - LAST) < 0.05
+
+
+def test_can_wait_for_ever():
+    assert "lock" not in calls([0.55] * 12, last=None)

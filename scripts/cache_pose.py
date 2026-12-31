@@ -1,7 +1,7 @@
 """Find the joints of everyone in the picture from 1.8 s before to 0.4 s after
 each release. Uses the shots found by replay.py.
 
-    python scripts/cache_pose.py train      -> data/pose/<clip>.npz
+    python scripts/cache_pose.py train more     -> data/pose/<clip>.npz
 """
 import pickle
 import sys
@@ -26,9 +26,9 @@ def read(r):
 
 
 if __name__ == "__main__":
-    pose = Net(ROOT / "yolo11s-pose.pt", conf=0.15)
+    pose = Net(ROOT / "models/pose.pt", conf=0.15)
     out = lambda r: (ROOT / "data/pose" / r["path"]).with_suffix(".npz")
-    todo = [r for r in pickle.load(open(ROOT / f"data/shots_{sys.argv[1]}.pkl", "rb")) if "rows" in r]
+    todo = [r for k in sys.argv[1:] for r in pickle.load(open(ROOT / f"data/shots_{k}.pkl", "rb")) if "rows" in r]
     todo = [r for r in todo if not out(r).exists()]
     t0 = time.time()
     with ThreadPoolExecutor(4) as ex:
