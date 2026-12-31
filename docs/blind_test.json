@@ -1,0 +1,50 @@
+[
+ {
+  "name": "always say miss",
+  "right": 125,
+  "called": 211,
+  "shots": 211
+ },
+ {
+  "name": "side picked at release, forced",
+  "right": 114,
+  "called": 211,
+  "shots": 211
+ },
+ {
+  "name": "side picked at the rim, forced",
+  "right": 148,
+  "called": 211,
+  "shots": 211
+ },
+ {
+  "name": "IN / OUT called at release",
+  "right": 12,
+  "called": 15,
+  "shots": 211
+ },
+ {
+  "name": "IN / OUT called before the rim",
+  "right": 91,
+  "called": 120,
+  "shots": 211
+ },
+ {
+  "name": "   of those, IN",
+  "right": 14,
+  "called": 23,
+  "shots": 211
+ },
+ {
+  "name": "   of those, OUT",
+  "right": 77,
+  "called": 97,
+  "shots": 211
+ },
+ {
+  "name": "result read from the video afterwards",
+  "right": 158,
+  "called": 161,
+  "shots": 211
+ }
+]
