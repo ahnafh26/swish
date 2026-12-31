@@ -15,3 +15,13 @@ Each game was scored by a model that never saw it. 0.5 is a coin flip, 1 is perf
 
 No single measurement did better than shuffled results do by luck. So the motion is
 not used for the call, only the hands, to see the ball leave them.
+
+## Things tried that did not help
+
+Scored on games left out, log loss, lower is better.
+
+- Taking out each arena's bias, learned from makes earlier in the same game: 0.6495 to 0.6481, within noise.
+- One camera position per game instead of one per shot: 0.640 to 0.649, worse. The position and the
+  zoom solved for one shot make up for each other's errors.
+- A network trained on clips alone: 0.675, against 0.650 for a straight-line model. Trained on tracked
+  threes first, the same network gets 0.631.
