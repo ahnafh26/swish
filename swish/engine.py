@@ -30,7 +30,8 @@ class Shot:
     log: list = field(default_factory=list)     # one dict per frame
     arrival: float = 0.0            # expected time at the rim
     seen_made: bool = None          # was the ball seen in the net afterwards
-    net: int = 0
+    net: list = field(default_factory=list)     # sightings in and under the net
+    at_rim: tuple = None            # when and where it was last seen by the hoop
     hop: list = field(default_factory=list)     # sightings since the last rim touch
     hop_fit: ShotFit = None
     hops: int = 0
@@ -243,7 +244,7 @@ class Engine:
         miss = 0
         for k in range(len(self.h) - 1, -1, -1):
             g = self.h[k]
-            if e["t"] - g["t"] > 0.6 or miss > 0.07:
+            if e["t"] - g["t"] > 0.6 or miss > 0.11:
                 break
             if g["ball"] is None:
                 miss += self.h[min(k + 1, len(self.h) - 1)]["t"] - g["t"] or 0.017
@@ -259,7 +260,12 @@ class Engine:
         t = np.array([self.h[k]["t"] for k in run])
         vx, vy = np.polyfit(t - t[0], P, 1)[0]
         hoop = [g["hoop"] for g in list(self.h)[-30:] if g["hoop"] is not None]
-        if not hoop or vy > -90:             # must be going up on screen
+        if not hoop:
+            return
+        # must be going up on screen, or already be high above the rim
+        up = vy < -90
+        high = P[:, 1].max() + e["shift"][1] < hoop[-1][1] - 60 and e["t"] - t[0] > 0.2
+        if not up and not high:
             return
         hx = (hoop[-1][0] + hoop[-1][2]) / 2
         if vx * (hx - e["ball"][0]) < 0 and abs(hx - e["ball"][0]) > 120:
@@ -272,28 +278,33 @@ class Engine:
         self._catch_up()
         # the ball may still be in a raised hand when it clears the body, so also
         # try later starts
-        for r in (run, run[2:], run[4:], run[7:], run[10:]):
+        for r in (run, run[2:], run[4:], run[7:], run[10:]) if up else ():
             if len(r) >= 4 and e["t"] - self.h[r[0]]["t"] >= FAR - 1e-6 and self._try_shot(e, r):
-                break
+                return
+        # or it was lost against the crowd and first seen some way up
+        if len(run) >= 5:
+            self._late_shot(e, run)
 
-    def _shooter(self, k):
-        """Feet position (x, y) of whoever had the ball before frame k."""
-        side, C, roll = self.view
+    def _shooters(self, k, reach=0.9):
+        """Players near the ball at frame k as (mean ball distance, feet), best
+        first. reach is how far from the ball they may stand, in heights."""
         ball = self.h[k]["ball"]
         b = self._players(self.h[k])
         if not len(b):
-            return None
+            return []
         tall = b[:, 3] - b[:, 1]
         gap = np.hypot(np.maximum(np.maximum(b[:, 0] - ball[0], ball[0] - b[:, 2]), 0),
                        np.maximum(np.maximum(b[:, 1] - ball[1], ball[1] - b[:, 3]), 0))
-        best = None
-        for i in np.where(gap < 0.9 * tall)[0]:
+        out = []
+        for i in np.where(gap < reach * tall)[0]:
             es, feet, far = self._track_back(k, b[i])
-            if best is None or far < best[0]:
-                best = far, es, feet
-        if best is None or not best[1]:
-            return None
-        _, es, feet = best
+            if es:
+                out.append((far, self._stand(es, feet)))
+        return sorted(out, key=lambda c: c[0])
+
+    def _stand(self, es, feet):
+        """Where a tracked player took off from, on the court."""
+        _, C, roll = self.view
         d = cam.rays(self._poses(es), roll, np.array(feet))
         g = C + d * (-C[2] / np.minimum(d[:, 2], -0.02))[:, None]
         # while in the air the feet look further away than they are, so use the
@@ -329,22 +340,39 @@ class Engine:
         b = e["f"].boxes
         return b[(b[:, 5] == PLAYER) & (b[:, 4] > 0.3)]
 
-    def _try_shot(self, e, run):
+    def _late_shot(self, e, run):
+        """The release itself was missed: find who and when explains it best."""
+        if any(self.h[k]["q"] is None for k in run):
+            return
+        for g in self.h:
+            self._key(g)
+        best = (np.inf,)
+        for back in (0.1, 0.2, 0.3, 0.4):
+            for _, feet in self._shooters(run[0], 0.9 + 4 * back):
+                cost = self._try_shot(e, run, back, feet, dry=True)
+                if cost and cost < best[0]:
+                    best = cost, back, feet
+        if best[0] < 40 + 4 * len(run):
+            self._try_shot(e, run, *best[1:])
+
+    def _try_shot(self, e, run, back=0.0, feet=None, dry=False):
         side, C, roll = self.view
         if any(self.h[k]["q"] is None for k in run):
             return False
         for g in self.h:
             self._key(g)
-        feet = self._shooter(run[0])
         if feet is None:
-            return False
+            near = self._shooters(run[0])
+            if not near:
+                return False
+            feet = near[0][1]
         dist = float(np.hypot(*feet))
         if not 2.0 < dist < 13.0:
             return False
         ref = np.array([*(feet * (1 - 0.25 / dist)), 2.65])
         es = [self.h[k] for k in run]
         poses = self._poses(es)
-        t0 = es[0]["t"]
+        t0 = es[0]["t"] - back
         fit = ShotFit(C, roll, ref, self.prior)
         uv = np.array([g["ball"][:2] for g in es]) - self.rim_shift()
         try:
@@ -355,6 +383,8 @@ class Engine:
         speed = np.linalg.norm(fit.x[3:6])
         if fit.rms * self.prior.px > 4.4 or np.abs(land).max() > 1.3 or not 4 < speed < 16 or fit.x[5] < 2:
             return False
+        if dry:
+            return fit.cost
         # walk back to the frame where the path and the ball part ways
         k0 = run[0]
         for k in range(run[0] - 1, max(run[0] - 9, -1), -1):
@@ -366,7 +396,7 @@ class Engine:
                               - g["ball"][:2]) > 5:
                 break
             k0 = k
-        s = Shot(self.h[k0]["t"], e["t"], side, dist, feet, ShotFit(C, roll, ref, self.prior))
+        s = Shot(min(self.h[k0]["t"], t0), e["t"], side, dist, feet, ShotFit(C, roll, ref, self.prior))
         s.first = k0
         s.entries = [g for g in list(self.h)[k0:] if g["ball"] is not None and g["q"] is not None]
         self.live = s
@@ -446,15 +476,30 @@ class Engine:
         last = s.log[-1]
         row = {**last, "t": e["t"], "stale": True}
         s.log.append(row)
-        if e["hoop"] is None or e["ball"] is None or s.seen_made:
+        if e["hoop"] is None or s.seen_made is not None:
             return
         x1, y1, x2, y2 = e["hoop"][:4]
         w, h = x2 - x1, y2 - y1
-        x, y = e["ball"][:2]
-        if abs(x - (x1 + x2) / 2) > 2.6 * w or y > y2 + 0.8 * h:
+        e["ball"] = self._near_rim(s, e)
+        if e["ball"] is None:
             return
-        s.net += (x1 + 0.12 * w < x < x2 - 0.12 * w) and (y1 + 0.45 * h < y < y2 + 0.25 * h)
-        s.seen_made = s.net >= 3
+        x, y = e["ball"][:2]
+        x, y = (x - (x1 + x2) / 2) / w, (y - y1) / h        # in hoop boxes, y down
+        # through the net: comes out right under it and falls straight down
+        if abs(x) < 0.4 and 0.45 < y < 2.2:
+            s.net.append((e["t"], x, y))
+            n = np.array([q for q in s.net if e["t"] - q[0] < 0.45])
+            if len(n) >= 3 and np.ptp(n[:, 1]) < 0.3 and np.ptp(n[:, 2]) > 0.15 and (np.diff(n[:, 2]) > -0.05).all():
+                s.seen_made = True
+                row["p"] = 1.0
+                return
+        if y > 2.2:                                         # on its way to the floor
+            s.seen_made = False
+            row["p"] = 0.0
+            return
+        if abs(x) > 2.6 or y > 1.0:
+            return
+        x, y = e["ball"][:2]
         side, C, roll = self.view
         if s.hop and len(s.hop) >= 3 and s.hop_fit is not None:
             # a sudden change of path is the next touch of the rim
@@ -481,6 +526,24 @@ class Engine:
         if f.rms * self.prior.px > 12:
             s.hop, s.hop_fit = [e], None
             s.hops += 1
+
+    @staticmethod
+    def _near_rim(s, e):
+        """The ball around the hoop, close to where it was last seen there."""
+        x1, y1, x2, y2 = e["hoop"][:4]
+        w, h = x2 - x1, y2 - y1
+        b = e["f"].of(BALL, 0.1)
+        c = np.stack([(b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2,
+                      (b[:, 2] - b[:, 0] + b[:, 3] - b[:, 1]) / 4, b[:, 4]], 1)
+        q = np.stack([(c[:, 0] - (x1 + x2) / 2) / w, (c[:, 1] - y1) / h], 1)
+        t, last = s.at_rim or (s.arrival, np.array([0.0, 0.0]))
+        d = np.linalg.norm(q - last, axis=1)
+        ok = (np.abs(q[:, 0]) < 2.6) & (q[:, 1] < 3) & (d < 0.6 + 7 * abs(e["t"] - t))
+        if not ok.any():
+            return None
+        i = np.where(ok)[0][np.argmax((c[:, 3] - 0.5 * d)[ok])]
+        s.at_rim = e["t"], q[i]
+        return c[i]
 
 
 def rim_px(box, side):

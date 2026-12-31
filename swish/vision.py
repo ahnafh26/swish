@@ -39,8 +39,8 @@ class Eyes:
         self.reset()
 
     def reset(self):
-        self.prev = self.prev_boxes = None
-        self.n = 0
+        self.prev = self.prev_boxes = self.prev_look = None
+        self.n = self.blind = 0
 
     def look(self, img, t):
         """One frame (any size, BGR) -> Frame."""
@@ -56,6 +56,18 @@ class Eyes:
                           interpolation=cv2.INTER_AREA)
         if self.prev is not None:
             f.flow, f.cut = self._flow(gray, boxes)
+        look = _edges(gray)
+        if f.cut:
+            # camera flashes break the tracking for a frame or two but the
+            # picture is still the same picture, in a real cut it is not
+            shift, same = _nudge(self.prev_look, look)
+            self.blind += 1
+            if same > 0.5 and self.blind <= 3:
+                a = np.array([(x, y) for x in range(40, W, 200) for y in range(40, 300, 80)], np.float32)
+                f.flow, f.cut = (a, a + np.float32(shift)), False
+        else:
+            self.blind = 0
+        self.prev_look = look
         if self.n % self.every == 0 or f.cut:
             k = self.court.predict(img, imgsz=960, conf=0.05, half=half, device=self.device,
                                    verbose=False)[0]
@@ -94,6 +106,27 @@ class Eyes:
         # a pan moves the picture a little each frame, a cut does not
         cut = np.median(np.linalg.norm(b[i] - a[i], axis=1)) > 90
         return (a[i], b[i]), bool(cut)
+
+
+def _edges(gray):
+    """Small edge picture of the stands that hardly changes with brightness."""
+    g = cv2.resize(gray, (320, 180), interpolation=cv2.INTER_AREA)[:80].astype(np.float32)
+    g = np.log(cv2.GaussianBlur(g, (0, 0), 2) + 8)
+    return np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1))
+
+
+def _nudge(a, b):
+    """Shift from edge picture a to b in full-size pixels, and how alike they are."""
+    m = cv2.matchTemplate(b, a[8:-8, 16:-16], cv2.TM_CCOEFF_NORMED)
+    _, best, _, (x, y) = cv2.minMaxLoc(m)
+
+    def fine(l, c, r):          # peak of a parabola through three scores
+        d = l - 2 * c + r
+        return 0.5 * (l - r) / d if d < 0 else 0.0
+
+    dx = fine(m[y, x - 1], m[y, x], m[y, x + 1]) if 0 < x < m.shape[1] - 1 else 0.0
+    dy = fine(m[y - 1, x], m[y, x], m[y + 1, x]) if 0 < y < m.shape[0] - 1 else 0.0
+    return ((x + dx - 16) * W / 320, (y + dy - 8) * H / 180), best
 
 
 def ahead(it, size=16):

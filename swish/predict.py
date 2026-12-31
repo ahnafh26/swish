@@ -109,6 +109,7 @@ class ShotFit:
             if np.abs(dx).max() < 1e-4:
                 break
         self.x, self.cov = x, np.linalg.inv(A)
+        self.cost = float((r0 ** 2).sum())
         self.rms = float(np.sqrt(np.mean(r0[:m] ** 2))) if m else 0.0
         return self
 
