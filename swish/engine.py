@@ -30,12 +30,15 @@ class Shot:
     log: list = field(default_factory=list)     # one dict per frame
     arrival: float = 0.0            # expected time at the rim
     seen_made: bool = None          # what the ball was seen doing afterwards
+    calls: dict = field(default_factory=dict)       # "release" and "lock"
     over: bool = False
 
 
 class Engine:
-    def __init__(self, prior=None, model=None, sims=300):
+    def __init__(self, prior=None, model=None, sims=300, bar=(0.15, 0.85)):
+        """bar: call OUT below the first number and IN above the second."""
         self.prior, self.model, self.sims = prior or Prior(), model, sims
+        self.bar = model.bar if model else bar
         self.shots = []
         self.clear()
 
@@ -168,6 +171,11 @@ class Engine:
             X, U, w = self._obs(e, side)
             if len(X) >= 6:
                 e["pose"] = cam.solve_pose(C, roll, X, U, w, e["q"], np.array([.02, .02, .03]))
+
+    def pose_now(self):
+        """Camera pose of the newest frame, for drawing."""
+        e = self.h[-1]
+        return self._poses([e])[0] if self.view and e["q"] is not None else None
 
     def _poses(self, es):
         """Smoothed poses: flow chain, moved onto the average of the keyframes."""
@@ -342,6 +350,16 @@ class Engine:
                    angle=np.degrees(np.arctan2(s.fit.x[5], np.hypot(*s.fit.x[3:5]))))
         row["p"] = float(self.model(row)) if self.model else p
         s.log.append(row)
+        self._call(s, row)
+
+    def _call(self, s, row):
+        """Freeze the release call, then lock the live one once it is sure."""
+        lo, hi = self.bar
+        call = "IN" if row["p"] >= hi else "OUT" if row["p"] <= lo else "TOO CLOSE"
+        c = dict(call=call, p=row["p"], t=row["t"], after=row["flown"], left=row["left"])
+        s.calls.setdefault("release", c)
+        if call != "TOO CLOSE":
+            s.calls.setdefault("lock", c)
 
     def _after(self, s, e):
         """Watch the ball around the net, to know what really happened."""
