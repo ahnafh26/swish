@@ -29,7 +29,11 @@ class Shot:
     first: int = 0                  # index of the release frame
     log: list = field(default_factory=list)     # one dict per frame
     arrival: float = 0.0            # expected time at the rim
-    seen_made: bool = None          # what the ball was seen doing afterwards
+    seen_made: bool = None          # was the ball seen in the net afterwards
+    net: int = 0
+    hop: list = field(default_factory=list)     # sightings since the last rim touch
+    hop_fit: ShotFit = None
+    hops: int = 0
     calls: dict = field(default_factory=dict)       # "release" and "lock"
     over: bool = False
 
@@ -324,7 +328,7 @@ class Engine:
         self._next(prev, e, self.view[2])
         self._key(e)
         t = e["t"] - s.release
-        if e["t"] > s.arrival + 1.6 or t > 4.5:
+        if e["t"] > max(s.arrival + 1.2, (s.hop[-1]["t"] if s.hop else 0) + 0.7) or t > 6:
             s.over = True
             return
         if e["ball"] is not None and e["t"] < s.arrival - 0.02:
@@ -362,16 +366,45 @@ class Engine:
             s.calls.setdefault("lock", c)
 
     def _after(self, s, e):
-        """Watch the ball around the net, to know what really happened."""
-        s.log.append({**s.log[-1], "t": e["t"], "stale": True})
-        if e["hoop"] is None or e["ball"] is None:
+        """The ball is at the rim: follow each hop, and see if it drops through."""
+        last = s.log[-1]
+        row = {**last, "t": e["t"], "stale": True}
+        s.log.append(row)
+        if e["hoop"] is None or e["ball"] is None or s.seen_made:
             return
         x1, y1, x2, y2 = e["hoop"][:4]
         w, h = x2 - x1, y2 - y1
         x, y = e["ball"][:2]
-        s.net = getattr(s, "net", 0)
+        if abs(x - (x1 + x2) / 2) > 2.6 * w or y > y2 + 0.8 * h:
+            return
         s.net += (x1 + 0.12 * w < x < x2 - 0.12 * w) and (y1 + 0.45 * h < y < y2 + 0.25 * h)
         s.seen_made = s.net >= 3
+        side, C, roll = self.view
+        if s.hop and len(s.hop) >= 3 and s.hop_fit is not None:
+            # a sudden change of path is the next touch of the rim
+            X = ph.flight(s.hop_fit.x[None, :3], s.hop_fit.x[None, 3:], [e["t"] - s.hop[0]["t"]])[0]
+            if np.linalg.norm(cam.project(self._poses([e]), C, roll, X) - [x, y]) > 0.28 * w:
+                s.hop, s.hop_fit = [], None
+                s.hops += 1
+        s.hop.append(e)
+        if len(s.hop) < 4:
+            return
+        try:
+            f = ShotFit.bounce(C, roll, s.fit.axes, self.prior)
+            f.update([g["t"] - s.hop[0]["t"] for g in s.hop], self._poses(s.hop),
+                     [g["ball"][:2] for g in s.hop], iters=10)
+            # fly on from where the ball is now
+            dt = e["t"] - s.hop[0]["t"]
+            now = f.x[5] - 9.8 * dt
+        except np.linalg.LinAlgError:
+            return
+        s.hop_fit = f
+        if f.rms < 4 and (f.x[2] + f.x[5] * dt - 4.9 * dt * dt) > ph.RIM_Z + 0.05 or now > 0:
+            row["p"], _ = f.probability(self.sims)
+            row["hop"] = s.hops + 1
+        if f.rms > 6:
+            s.hop, s.hop_fit = [e], None
+            s.hops += 1
 
 
 LOOSE = {SLOT[i] for i in (8, 34, 11, 33)}     # labels sit off their real spot

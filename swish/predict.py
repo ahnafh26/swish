@@ -56,6 +56,17 @@ class ShotFit:
             self.p_ref, [tgt[0], tgt[1], ph.RIM_Z], self.prior.angle)[0]])
         self.cov = None
 
+    @classmethod
+    def bounce(cls, C, roll, axes, prior):
+        """A hop off the rim: starts near the hoop, could go anywhere."""
+        f = cls.__new__(cls)
+        f.C, f.roll, f.axes, f.cov = np.asarray(C, float), roll, axes, None
+        f.p_ref = np.array([0.0, 0.0, ph.RIM_Z + 0.15])
+        f.prior = Prior(aim=np.zeros(2), aim_sd=np.array([0.45, 0.35]), angle=80.0, angle_sd=60.0,
+                        p0_sd=np.array([0.22, 0.22, 0.15]), px=prior.px, rest=prior.rest, fric=prior.fric)
+        f.x = np.concatenate([f.p_ref, [0.05, 0.0, 2.5]])
+        return f
+
     def _res(self, x, ts, poses, uv, sd):
         """x (K, 6) -> residuals (K, M)."""
         pr = self.prior
