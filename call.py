@@ -15,7 +15,7 @@ import cv2
 
 from swish import overlay
 from swish.engine import Engine
-from swish.vision import H, W, Eyes, frames
+from swish.vision import H, W, Eyes, ahead, frames
 
 ROOT = Path(__file__).resolve().parent
 
@@ -52,7 +52,7 @@ def main():
     raw = out.with_suffix(".raw.mp4")
     vw = cv2.VideoWriter(str(raw), cv2.VideoWriter_fourcc(*"mp4v"), fps, (W, H))
     held, held_t, shown, t0, n, told = None, None, None, time.time(), 0, set()
-    for t, img in frames(src, start, end):
+    for t, img in ahead(frames(src, start, end)):
         if img.shape[:2] != (H, W):
             img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
         s = eng.feed(eyes.look(img, t))

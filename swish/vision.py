@@ -4,11 +4,14 @@ Nothing here looks ahead: a frame's record depends on that frame and the one bef
 """
 from dataclasses import dataclass
 from pathlib import Path
+from queue import Queue
+from threading import Thread
 
 import cv2
 import numpy as np
 
 from .camera import H, W
+from .lines import side_of, snap
 
 ROOT = Path(__file__).resolve().parent.parent
 BALL, HOOP, PLAYER, REF = range(4)
@@ -20,7 +23,7 @@ class Frame:
     boxes: np.ndarray                       # (N, 6) x1 y1 x2 y2 conf class
     flow: tuple = None                      # background points (prev, now)
     cut: bool = False
-    court: np.ndarray = None                # (slots, 3) x y conf, on some frames
+    lines: tuple = None                     # painted lines, on some frames (see lines.py)
 
     def of(self, cls, conf=0.0):
         b = self.boxes
@@ -49,33 +52,39 @@ class Eyes:
         boxes = np.concatenate([r.xyxy.cpu().numpy(), r.conf.cpu().numpy()[:, None],
                                 r.cls.cpu().numpy()[:, None]], 1).astype(float)
         f = Frame(t, boxes)
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        gray = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (W // 2, H // 2),
+                          interpolation=cv2.INTER_AREA)
         if self.prev is not None:
             f.flow, f.cut = self._flow(gray, boxes)
         if self.n % self.every == 0 or f.cut:
             k = self.court.predict(img, imgsz=960, conf=0.05, half=half, device=self.device,
                                    verbose=False)[0]
-            if len(k.boxes):
-                f.court = k.keypoints.data[int(k.boxes.conf.argmax())].cpu().numpy()
+            hoop = f.of(HOOP, 0.3)
+            if len(k.boxes) and len(hoop):
+                pts = k.keypoints.data[int(k.boxes.conf.argmax())].cpu().numpy()
+                f.lines = snap(img, pts, side_of(hoop[hoop[:, 4].argmax()]), boxes[boxes[:, 5] != HOOP])
         self.prev, self.prev_boxes = gray, boxes
         self.n += 1
         return f
 
     def _flow(self, gray, boxes):
+        """Background motion since the last frame, measured at half size."""
         mask = np.full(gray.shape, 255, np.uint8)
-        mask[:40] = 0
-        mask[int(H * 0.86):] = 0                       # score bug and front rows
+        mask[:20] = 0
+        mask[int(H * 0.43):] = 0                       # score bug and front rows
         for b in self.prev_boxes[self.prev_boxes[:, 5] != HOOP]:
-            x1, y1, x2, y2 = b[:4].astype(int)
-            mask[max(y1 - 6, 0):y2 + 6, max(x1 - 6, 0):x2 + 6] = 0
-        a = cv2.goodFeaturesToTrack(self.prev, 220, 0.01, 14, mask=mask)
-        none = np.zeros((0, 2))
+            x1, y1, x2, y2 = (b[:4] / 2).astype(int)
+            mask[max(y1 - 3, 0):y2 + 3, max(x1 - 3, 0):x2 + 3] = 0
+        a = cv2.goodFeaturesToTrack(self.prev, 160, 0.01, 9, mask=mask)
+        none = np.zeros((0, 2), np.float32)
         if a is None or len(a) < 12:
             return (none, none), True
-        b, ok, _ = cv2.calcOpticalFlowPyrLK(self.prev, gray, a, None, winSize=(21, 21), maxLevel=3)
-        back, ok2, _ = cv2.calcOpticalFlowPyrLK(gray, self.prev, b, None, winSize=(21, 21), maxLevel=3)
-        good = (ok & ok2).ravel().astype(bool) & (np.linalg.norm(back - a, axis=2).ravel() < 0.5)
-        a, b = a[good, 0], b[good, 0]
+        lk = dict(winSize=(17, 17), maxLevel=3)
+        b, ok, _ = cv2.calcOpticalFlowPyrLK(self.prev, gray, a, None, **lk)
+        back, ok2, _ = cv2.calcOpticalFlowPyrLK(gray, self.prev, b, None, **lk)
+        good = (ok & ok2).ravel().astype(bool) & (np.linalg.norm(back - a, axis=2).ravel() < 0.3)
+        # half-size pixel centres back to full size
+        a, b = a[good, 0] * 2 + 0.5, b[good, 0] * 2 + 0.5
         if len(a) < 12:
             return (none, none), True
         M, inl = cv2.findHomography(a, b, cv2.RANSAC, 1.0)
@@ -84,7 +93,26 @@ class Eyes:
         i = inl.ravel().astype(bool)
         # a pan moves the picture a little each frame, a cut does not
         cut = np.median(np.linalg.norm(b[i] - a[i], axis=1)) > 90
-        return (a[i].astype(np.float32), b[i].astype(np.float32)), bool(cut)
+        return (a[i], b[i]), bool(cut)
+
+
+def ahead(it, size=16):
+    """Run a generator in a thread so decoding does not hold up the GPU."""
+    q, end = Queue(size), object()
+
+    def work():
+        try:
+            for x in it:
+                q.put(x)
+            q.put(end)
+        except BaseException as e:      # hand it to the reader
+            q.put(e)
+
+    Thread(target=work, daemon=True).start()
+    while (x := q.get()) is not end:
+        if isinstance(x, BaseException):
+            raise x
+        yield x
 
 
 def frames(path, start=0.0, end=None):

@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from swish.vision import Eyes, frames  # noqa: E402
+from swish.vision import Eyes, ahead, frames  # noqa: E402
 
 OUT = ROOT / "data/cache"
 
@@ -20,7 +20,7 @@ def cache(eyes, path, out):
     if out.exists():
         return
     eyes.reset()
-    rec = [eyes.look(img, t) for t, img in frames(path)]
+    rec = [eyes.look(img, t) for t, img in ahead(frames(path))]
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp")
     with open(tmp, "wb") as f:

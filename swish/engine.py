@@ -10,7 +10,6 @@ import numpy as np
 
 from . import camera as cam
 from . import physics as ph
-from .court import SLOT, side_points
 from .predict import Prior, ShotFit
 from .vision import BALL, HOOP, PLAYER, Frame
 
@@ -106,45 +105,43 @@ class Engine:
 
     # ---- camera ----------------------------------------------------------
     def _side(self):
-        votes = 0
-        for e in self.h:
-            if e["f"].court is not None:
-                k = e["f"].court
-                L, R = (list(side_points(s)) for s in ("left", "right"))
-                only_l = [i for i in L if i not in R]
-                only_r = [i for i in R if i not in L]
-                votes += k[only_l, 2].sum() - k[only_r, 2].sum()
-        hoops = [e["hoop"] for e in self.h if e["hoop"] is not None]
-        if hoops:
-            x = np.median([(b[0] + b[2]) / 2 for b in hoops[-20:]])
-            votes += 0.02 * (cam.CX - x)
-        return "left" if votes > 0 else "right"
+        """Which end is in the picture. A wide shot has its hoop on the outside."""
+        x = [(e["hoop"][0] + e["hoop"][2]) / 2 for e in self.h if e["hoop"] is not None]
+        return "left" if np.median(x[-20:]) < cam.CX else "right"
 
     def _obs(self, e, side):
         """World points and pixels of one frame for the camera solve."""
-        X, U, w = [], [], []
-        k = e["f"].court
-        if k is not None:
-            for i, p in side_points(side).items():
-                if k[i, 2] > 0.5 and 2 < k[i, 0] < cam.W - 2 and 2 < k[i, 1] < cam.H - 2 \
-                        and i not in LOOSE:
-                    X.append(p), U.append(k[i, :2]), w.append(0.6 * k[i, 2])
+        if e.get("obs_side") == side:
+            return e["obs"]
+        ln = e["f"].lines
+        if ln is not None and ln[3] == side:
+            k = max(1, len(ln[0]) // 70)
+            X = np.c_[ln[0][::k], np.zeros(len(ln[0][::k]))]
+            U, D, w = ln[1][::k], ln[2][::k], np.full(len(X), 0.7)
+        else:
+            X, U, D, w = np.zeros((0, 3)), np.zeros((0, 2)), np.zeros((0, 2)), np.zeros(0)
         if e["hoop"] is not None:
-            X.append(RIM), U.append(rim_px(e["hoop"], side)), w.append(1.5)
-        return np.array(X, float).reshape(-1, 3), np.array(U, float).reshape(-1, 2), np.array(w)
+            r = rim_px(e["hoop"], side)
+            X, U = np.vstack([X, RIM, RIM]), np.vstack([U, r, r])
+            D, w = np.vstack([D, [1, 0], [0, 1]]), np.append(w, [1.0, 1.0])
+        e["obs"], e["obs_side"] = (X, U, D, w), side
+        return e["obs"]
 
     def _solve_view(self):
         """Camera position from what has been seen so far. True if usable."""
         side = self._side()
-        keys = [e for e in self.h if e["f"].court is not None and e["hoop"] is not None]
-        keys = [e for e in keys if len(self._obs(e, side)[0]) >= 6]
+        now = self.h[-1]["t"]
+        keys = [e for e in self.h if e["f"].lines is not None and e["hoop"] is not None
+                and now - e["t"] < 5
+                and ((e["hoop"][0] + e["hoop"][2]) / 2 < cam.CX) == (side == "left")]
+        keys = [e for e in keys if len(self._obs(e, side)[0]) >= 30]
         if len(keys) < 3:
             return False
         pick = keys if len(keys) <= 9 else [keys[i] for i in np.linspace(0, len(keys) - 1, 9).astype(int)]
         C, roll, poses, err = cam.solve_clip([self._obs(e, side) for e in pick], side)
-        if err > 7:
+        if err > 3:
             return False
-        self.view = (side, C, roll)
+        self.view, self.view_t = (side, C, roll), now
         for e in self.h:
             e["pose"] = e["q"] = None
         for e, p in zip(pick, poses):
@@ -162,6 +159,16 @@ class Engine:
                 self._next(prev, e, roll)
             prev = e
 
+    def _catch_up(self):
+        """Carry the camera pose on to frames that arrived since the solve."""
+        h = list(self.h)
+        k = len(h) - 1
+        while k > 0 and h[k]["q"] is None:
+            k -= 1
+        for a, b in zip(h[k:], h[k + 1:]):
+            if a["q"] is not None:
+                self._next(a, b, self.view[2])
+
     def _next(self, prev, e, roll):
         a, b = e["f"].flow if e["f"].flow is not None else ((), ())
         if len(a) > 60:
@@ -171,10 +178,10 @@ class Engine:
     def _key(self, e):
         """Absolute pose for a keyframe once the view is known."""
         side, C, roll = self.view
-        if e["pose"] is None and e["f"].court is not None and e["q"] is not None:
-            X, U, w = self._obs(e, side)
-            if len(X) >= 6:
-                e["pose"] = cam.solve_pose(C, roll, X, U, w, e["q"], np.array([.02, .02, .03]))
+        if e["pose"] is None and e["f"].lines is not None and e["q"] is not None:
+            o = self._obs(e, side)
+            if len(o[0]) >= 30:
+                e["pose"] = cam.solve_pose(C, roll, *o, e["q"], np.array([.02, .02, .03]))
 
     def pose_now(self):
         """Camera pose of the newest frame, for drawing."""
@@ -233,9 +240,12 @@ class Engine:
         hx = (hoop[-1][0] + hoop[-1][2]) / 2
         if vx * (hx - e["ball"][0]) < 0 and abs(hx - e["ball"][0]) > 120:
             return
-        if self.view is None and not self._solve_view():
+        stale = self.view is None or self.view[0] != self._side() or e["t"] - self.view_t > 2.5
+        if stale and not self._solve_view():
+            self.view = None
             self.quiet_until = e["t"] + 0.05
             return
+        self._catch_up()
         self._try_shot(e, run)
 
     def _shooter(self, k):
@@ -405,9 +415,6 @@ class Engine:
         if f.rms > 6:
             s.hop, s.hop_fit = [e], None
             s.hops += 1
-
-
-LOOSE = {SLOT[i] for i in (8, 34, 11, 33)}     # labels sit off their real spot
 
 
 def rim_px(box, side):

@@ -9,17 +9,18 @@ from swish.court import side_points
 def test_recovers_a_known_camera(side):
     rng = np.random.default_rng(0)
     s = cam.world_sign(side)
-    C, roll = np.array([12.5, -s * 24.0, 10.5]), 0.004
+    C, roll = np.array([12.5, -s * 29.0, 10.5]), 0.004
     pts = np.array(list(side_points(side).values()))
     pts = np.vstack([pts, [[0, 0, 3.048]]])
     obs, true = [], []
     for k in range(5):
         pan, tilt = cam.look_at(C, [4 + 0.6 * k, 0, 1.0])
-        pose = np.array([pan, tilt, np.log(1500 + 40 * k)])
+        pose = np.array([pan, tilt, np.log(1800 + 40 * k)])
         uv = cam.project(np.repeat(pose[None], len(pts), 0), C, roll, pts)
         ok = (uv > 0).all(1) & (uv < [cam.W, cam.H]).all(1)
         assert ok.sum() > 6
-        obs.append((pts[ok], uv[ok] + rng.normal(0, 1.0, (ok.sum(), 2)), np.ones(ok.sum())))
+        X, U = np.repeat(pts[ok], 2, 0), np.repeat(uv[ok] + rng.normal(0, 0.7, (ok.sum(), 2)), 2, 0)
+        obs.append((X, U, np.tile(np.eye(2), (ok.sum(), 1)), np.ones(len(X))))
         true.append(pose)
     C1, roll1, poses, err = cam.solve_clip(obs, side)
     assert err < 2
@@ -27,7 +28,7 @@ def test_recovers_a_known_camera(side):
     test = np.array([[3.0, 1.0, 5.0]])
     for a, b in zip(poses, true):
         assert np.linalg.norm(cam.project(a[None], C1, roll1, test)
-                              - cam.project(b[None], C, roll, test)) < 6
+                              - cam.project(b[None], C, roll, test)) < 4
 
 
 def test_left_hoop_is_on_the_left():

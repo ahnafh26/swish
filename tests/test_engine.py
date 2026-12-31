@@ -3,8 +3,8 @@ import numpy as np
 import pytest
 
 from swish import camera as cam
+from swish import lines
 from swish import physics as ph
-from swish.court import IDS, side_points
 from swish.engine import Engine, RIM
 from swish.vision import BALL, HOOP, PLAYER, Frame
 
@@ -12,7 +12,7 @@ from swish.vision import BALL, HOOP, PLAYER, Frame
 def broadcast(side="left", offset=0.0, fps=30, seed=0):
     rng = np.random.default_rng(seed)
     s = cam.world_sign(side)
-    C, roll = np.array([12.0, -s * 25.0, 10.0]), 0.0
+    C, roll = np.array([12.0, -s * 30.0, 10.0]), 0.0
     feet = np.array([6.0, -3.5])
     p0 = np.array([[*(feet * 0.96), 2.6]])
     u = -feet / np.hypot(*feet)
@@ -24,7 +24,7 @@ def broadcast(side="left", offset=0.0, fps=30, seed=0):
     for i in range(int(4.6 * fps)):
         t = i / fps
         pan, tilt = cam.look_at(C, [6 - 0.7 * t, 0, 1.6])
-        pose = np.array([[pan, tilt, np.log(1400 + 25 * t)]])
+        pose = np.array([[pan, tilt, np.log(1750 + 25 * t)]])
 
         def px(X):
             X = np.atleast_2d(X)
@@ -50,12 +50,14 @@ def broadcast(side="left", offset=0.0, fps=30, seed=0):
             ok = (prev > 0).all(1) & (prev < [cam.W, cam.H]).all(1)
             f.flow = (prev[ok], now[ok] + rng.normal(0, 0.08, now[ok].shape))
         if i % 5 == 0:
-            k = np.zeros((len(IDS), 3))
-            for j, X in side_points(side).items():
-                q = px(X)[0] + rng.normal(0, 2.0, 2)
-                if (q > 5).all() and (q < [cam.W - 5, cam.H - 5]).all():
-                    k[j] = [*q, 0.9]
-            f.court = k
+            X = np.c_[lines.PTS, np.zeros(len(lines.PTS))]
+            q = px(X)
+            d = px(np.c_[lines.PTS + 0.05 * lines.DIRS, np.zeros(len(X))]) - q
+            d /= np.linalg.norm(d, axis=1, keepdims=True)
+            nrm = np.stack([-d[:, 1], d[:, 0]], 1)
+            ok = (q > 5).all(1) & (q < [cam.W - 5, cam.H - 5]).all(1)
+            q = q + nrm * rng.normal(0, 0.7, (len(q), 1))
+            f.lines = lines.PTS[ok], q[ok], nrm[ok], side
         prev = now
         out.append(f)
     return out, t0, np.hypot(*feet)

@@ -59,69 +59,61 @@ def world_sign(side):
 
 
 def start(side):
-    s = world_sign(side)
-    return np.array([11.0, -s * 27.0, 9.0])
+    """Where the main camera sits: level with half court, up in the stands."""
+    return np.array([12.6, -world_sign(side) * 32.0, 10.5])
 
 
-def solve_clip(obs, side, C0=None):
-    """Fit one position/roll and a pose per frame.
+def solve_clip(obs, side):
+    """Fit one position/roll for the clip and a pose per frame.
 
-    obs: list of (world (N,3), pixels (N,2), weight (N,)). Returns C, roll,
-    poses, rms error in px.
+    obs: per frame (world (N,3), pixels (N,2), direction (N,2), weight (N,)).
+    Each row asks that the world point projects onto the pixel as measured along
+    the direction, so a painted line only pins the camera across the line.
+    Returns C, roll, poses, median error in px.
     """
-    s = world_sign(side)
     n = len(obs)
     fi = np.concatenate([np.full(len(o[0]), i) for i, o in enumerate(obs)])
-    X = np.concatenate([o[0] for o in obs])
-    U = np.concatenate([o[1] for o in obs])
-    w = np.concatenate([o[2] for o in obs])
-    prior = start(side)
-    psd = np.array([5.0, 9.0, 4.0])
-    best = None
-    for back in ((0.75, 1.0, 1.35) if C0 is None else (None,)):
-        C = np.array(C0, float) if back is None else prior * [1, back, back]
-        pose = []
-        for o in obs:
-            m = o[0].mean(0)
-            pan, tilt = look_at(C, m)
-            r = np.linalg.norm(o[0][:, None] - o[0][None], axis=-1).max()
-            q = np.linalg.norm(o[1][:, None] - o[1][None], axis=-1).max()
-            f = q / max(r, 1) * np.linalg.norm(m - C) * 1.05
-            pan += -(o[1][:, 0].mean() - CX) / f
-            tilt += -(o[1][:, 1].mean() - CY) / f
-            pose.append([pan, tilt, np.log(f)])
-        x0 = np.concatenate([C, [0.0], np.ravel(pose)])
+    X, U, D, w = (np.concatenate([o[k] for o in obs]) for k in range(4))
+    prior, psd = start(side), np.array([1.0, 4.0, 1.8])
+    pose = [_first_pose(prior, *o) for o in obs]
+    x0 = np.concatenate([prior, [0.0], np.ravel(pose)])
 
-        def res(x):
-            p = x[4:].reshape(n, 3)
-            e = (project(p[fi], x[:3], x[3], X) - U) * w[:, None]
-            return np.concatenate([e.ravel(), (x[:3] - prior) / psd, [x[3] / 0.02]])
+    def res(x):
+        p = x[4:].reshape(n, 3)
+        e = ((project(p[fi], x[:3], x[3], X) - U) * D).sum(1) * w
+        return np.concatenate([e, (x[:3] - prior) / psd * 3, [x[3] / 0.01]])
 
-        sp = np.zeros((2 * len(X) + 4, 4 + 3 * n), np.uint8)
-        sp[:, :4] = 1
-        for k, i in enumerate(fi):
-            sp[2 * k:2 * k + 2, 4 + 3 * i:7 + 3 * i] = 1
-        sol = least_squares(res, x0, jac_sparsity=sp, loss="soft_l1", f_scale=3.0,
-                            x_scale="jac", max_nfev=60)
-        if best is None or sol.cost < best.cost:
-            best = sol
-    x = best.x
+    sp = np.zeros((len(X) + 4, 4 + 3 * n), np.uint8)
+    sp[:, :4] = 1
+    for i in range(n):
+        sp[np.where(fi == i)[0], 4 + 3 * i:7 + 3 * i] = 1
+    x = least_squares(res, x0, jac_sparsity=sp, loss="soft_l1", f_scale=2.0, x_scale="jac",
+                      max_nfev=60).x
     p = x[4:].reshape(n, 3)
-    err = np.linalg.norm(project(p[fi], x[:3], x[3], X) - U, axis=1)
+    err = np.abs(((project(p[fi], x[:3], x[3], X) - U) * D).sum(1))
     return x[:3], x[3], p, float(np.median(err))
 
 
-def solve_pose(C, roll, X, U, w, pose0, prior_sd=None):
+def _first_pose(C, X, U, D, w):
+    """Rough pan, tilt and zoom from how spread out the sightings are."""
+    m = X.mean(0)
+    pan, tilt = look_at(C, m)
+    q = X - m
+    r = np.sqrt((q[:, 0] ** 2).mean())          # court length runs across the picture
+    f = U[:, 0].std() / max(r, 0.5) * np.linalg.norm(m - C) * 0.95
+    f = float(np.clip(f, 900, 9000))
+    p0 = np.array([pan - (U[:, 0].mean() - CX) / f, tilt - (U[:, 1].mean() - CY) / f, np.log(f)])
+    return solve_pose(C, 0.0, X, U, D, w, p0, f_scale=30.0)
+
+
+def solve_pose(C, roll, X, U, D, w, pose0, prior_sd=None, f_scale=2.0):
     """Pose of one frame with the camera position known."""
     def res(p):
-        e = (project(np.repeat(p[None], len(X), 0), C, roll, X) - U) * w[:, None]
-        if prior_sd is None:
-            return e.ravel()
-        return np.concatenate([e.ravel(), (p - pose0) / prior_sd])
+        e = ((project(np.repeat(p[None], len(X), 0), C, roll, X) - U) * D).sum(1) * w
+        return e if prior_sd is None else np.concatenate([e, (p - pose0) / prior_sd])
 
-    s = least_squares(res, pose0, loss="soft_l1", f_scale=3.0, x_scale=[1e-2, 1e-2, 1e-1],
-                      max_nfev=30)
-    return s.x
+    return least_squares(res, pose0, loss="soft_l1", f_scale=f_scale, x_scale=[1e-2, 1e-2, 1e-1],
+                         max_nfev=40).x
 
 
 def move(prev, a, b, roll):
