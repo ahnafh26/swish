@@ -50,9 +50,9 @@ def one(r):
     found = [s for s in e.shots if s.dist > THREE]
     s = found[-1] if found else None
     out = dict(path=r["path"], game=r["game"], make=int(r["make"]), title=r["title"], err=err,
-               n_shots=len(e.shots), n_threes=len(found))
+               n_shots=len(e.shots), hints=[h['t'] for h in e.hints], n_threes=len(found))
     if s:
-        out.update(release=s.release, seen=s.seen, dist=s.dist, u=(s.fit.axes[0]).tolist(), side=s.side, arrival=s.arrival,
+        out.update(release=s.release, hint=s.hint, seen=s.seen, dist=s.dist, u=(s.fit.axes[0]).tolist(), side=s.side, arrival=s.arrival,
                    seen_made=s.seen_made, lost=s.lost, track=s.track, body=s.body, frames=[g['t'] for g in s.entries], C=e_view(s), p_ref=s.fit.p_ref, shift=s.shift, rows=[x for x in s.log if "stale" not in x])
     return out
 
@@ -67,7 +67,7 @@ if __name__ == "__main__":
     rows, t0 = cached(split), time.time()
     with ProcessPoolExecutor(8) as ex:
         res = list(ex.map(one, rows, chunksize=2))
-    pickle.dump(res, open(ROOT / f"data/shots_{split}.pkl", "wb"))
+    pickle.dump(res, open(ROOT / f"data/shots_{split}{sys.argv[2] if len(sys.argv) > 2 else ''}.pkl", "wb"))
     ok = [r for r in res if "rows" in r]
     print(f"{len(res)} clips, {len(ok)} with a three found, {sum(r['err'] is not None for r in res)} errors, "
           f"{sum(r['n_threes'] > 1 for r in res)} with extra threes, {time.time() - t0:.0f}s")

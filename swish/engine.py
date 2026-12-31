@@ -13,10 +13,14 @@ from . import physics as ph
 from . import result
 from .model import Model
 from .predict import Prior, ShotFit
+from .release import Release
 from .vision import BALL, HOOP, PLAYER, Frame
 
 RIM = np.array([0.0, 0.0, ph.RIM_Z])
 FAR = 0.13      # seconds of free flight wanted before believing a release
+NEAR = 0.06     # the same when the hands were seen letting go
+
+LINE = -0.734, -0.474    # log odds of a three at 7.5 m, and per metre further out
 
 
 @dataclass
@@ -27,6 +31,7 @@ class Shot:
     dist: float                     # metres from the rim
     feet: np.ndarray
     fit: ShotFit
+    hint: dict = None               # the first alert, from the hands
     first: int = 0                  # index of the release frame
     log: list = field(default_factory=list)     # one dict per frame
     arrival: float = 0.0            # expected time at the rim
@@ -45,25 +50,30 @@ class Shot:
 
 
 class Engine:
-    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None):
+    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None):
         """bar: call OUT below the first number and IN above the second."""
         self.prior, self.model, self.sims = prior or Prior(), model, sims
-        self.bar = model.bar if model else bar
+        self.bar = bar
         self.result = result
-        self.shots = []
+        self.spot = spot                 # sees the hands let go, needs joints
+        self.shots, self.hints = [], []
         self.clear()
 
     @classmethod
-    def load(cls):
-        """The engine with the trained probability model."""
-        return cls(model=Model.load(), result=result.Result.load())
+    def load(cls, sure="80"):
+        """The trained engine. sure: how strict to be with calls, see Model.bars."""
+        m = Model.load()
+        return cls(model=m, bar=m.bars[sure], result=result.Result.load(), spot=Release.load())
 
     def clear(self):
         self.h = deque(maxlen=420)       # recent frames of this camera shot
         self.shift = np.zeros(2)
         self.view = None                 # (side, C, roll)
         self.live = None
+        self.hint = None                 # the hands just let go, not confirmed yet
         self.quiet_until = -1.0
+        if self.spot:
+            self.spot.clear()
 
     # ---- per frame -------------------------------------------------------
     def feed(self, f: Frame):
@@ -80,6 +90,8 @@ class Engine:
             e["hoop"] = hoops[hoops[:, 4].argmax()]
         self.h.append(e)
         e["ball"] = self._pick_ball(f)
+        if self.spot:
+            self._watch_hands(e)
         if self.live:
             self._follow(e)
         elif f.t > self.quiet_until:
@@ -240,6 +252,30 @@ class Engine:
         inside = (x > p[:, 0]) & (x < p[:, 2]) & (y > p[:, 1] - 0.4 * r) & (y < p[:, 3])
         return not inside.any()
 
+    def _watch_hands(self, e):
+        """Set self.hint in the first frame or two after the ball leaves the hand."""
+        p = self.spot.push(e["t"], e["ball"], e["shift"], e["f"].people)
+        if self.hint and e["t"] - self.hint["t"] > 0.5:
+            self.hint = None
+        if p is None or p < self.spot.bar or self.live or self.hint or e["t"] < self.quiet_until:
+            return
+        if not any(g["hoop"] is not None for g in list(self.h)[-30:]):
+            return
+        if self.view is None or self.view[0] != self._side() or e["t"] - self.view_t > 2.5:
+            if not self._solve_view():
+                self.view = None
+        dist = None
+        if self.view:
+            self._catch_up()
+            k = len(self.h) - 1
+            es, feet, _ = self._track_back(k, self.spot.owner) if self.spot.owner is not None else ([], [], 0)
+            if es:
+                for g in self.h:
+                    self._key(g)
+                dist = float(np.hypot(*self._stand(es, feet)))
+        self.hint = dict(t=e["t"], dist=dist, p=usual(dist))
+        self.hints.append(self.hint)
+
     def _look_for_release(self, e):
         if e["ball"] is None or not self._free(e):
             return
@@ -257,7 +293,8 @@ class Engine:
             miss = 0
             run.append(k)
         run = run[::-1]
-        if len(run) < 4 or e["t"] - self.h[run[0]]["t"] < FAR - 1e-6:
+        far, few = (NEAR, 3) if self.hint and e["t"] - self.hint["t"] < 0.2 else (FAR, 4)
+        if len(run) < few or e["t"] - self.h[run[0]]["t"] < far - 1e-6:
             return
         P = np.array([self.h[k]["ball"][:2] - self.h[k]["shift"] for k in run])
         t = np.array([self.h[k]["t"] for k in run])
@@ -282,7 +319,7 @@ class Engine:
         # the ball may still be in a raised hand when it clears the body, so also
         # try later starts
         for r in (run, run[2:], run[4:], run[7:], run[10:]) if up else ():
-            if len(r) >= 4 and e["t"] - self.h[r[0]]["t"] >= FAR - 1e-6 and self._try_shot(e, r):
+            if len(r) >= few and e["t"] - self.h[r[0]]["t"] >= far - 1e-6 and self._try_shot(e, r):
                 return
         # or it was lost against the crowd and first seen some way up
         if len(run) >= 5:
@@ -441,6 +478,7 @@ class Engine:
             k0 = k
         s = Shot(min(self.h[k0]["t"], t0), e["t"], side, dist, feet, ShotFit(C, roll, ref, self.prior))
         s.first = k0
+        s.hint, self.hint = self.hint, None
         s.entries = [g for g in list(self.h)[k0:] if g["ball"] is not None and g["q"] is not None]
         s.body = self._body(run[0], box)
         self.live = s
@@ -582,6 +620,12 @@ class Engine:
         i = np.where(ok)[0][np.argmax((c[:, 3] - 0.5 * d)[ok])]
         s.at_rim = e["t"], q[i]
         return c[i]
+
+
+def usual(dist):
+    """How often a three from this far goes in, from 19,360 tracked NBA threes."""
+    d = 7.2 if dist is None else np.clip(dist, 6.4, 9.0)
+    return float(1 / (1 + np.exp(-(LINE[0] + LINE[1] * (d - 7.5)))))
 
 
 def row_of(fit, side, dist, flown, n, sims=300):
