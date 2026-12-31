@@ -20,9 +20,9 @@ def e_view(s):
     return s.fit.C, s.fit.roll
 
 
-def one(r, **kw):
+def one(r):
     f = (ROOT / "data/cache" / r["path"]).with_suffix(".pkl")
-    e = Engine(**kw)
+    e = Engine.load()
     err = None
     try:
         for fr in pickle.load(open(f, "rb")):

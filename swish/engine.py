@@ -10,6 +10,7 @@ import numpy as np
 
 from . import camera as cam
 from . import physics as ph
+from . import result
 from .model import Model
 from .predict import Prior, ShotFit
 from .vision import BALL, HOOP, PLAYER, Frame
@@ -29,8 +30,8 @@ class Shot:
     first: int = 0                  # index of the release frame
     log: list = field(default_factory=list)     # one dict per frame
     arrival: float = 0.0            # expected time at the rim
-    seen_made: bool = None          # was the ball seen in the net afterwards
-    net: list = field(default_factory=list)     # sightings in and under the net
+    seen_made: bool = None          # did it go in, read from the video afterwards
+    rim: list = field(default_factory=list)     # hoop and balls from just before arrival
     at_rim: tuple = None            # when and where it was last seen by the hoop
     hop: list = field(default_factory=list)     # sightings since the last rim touch
     hop_fit: ShotFit = None
@@ -43,17 +44,18 @@ class Shot:
 
 
 class Engine:
-    def __init__(self, prior=None, model=None, sims=300, bar=(0.15, 0.85)):
+    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None):
         """bar: call OUT below the first number and IN above the second."""
         self.prior, self.model, self.sims = prior or Prior(), model, sims
         self.bar = model.bar if model else bar
+        self.result = result
         self.shots = []
         self.clear()
 
     @classmethod
     def load(cls):
         """The engine with the trained probability model."""
-        return cls(model=Model.load())
+        return cls(model=Model.load(), result=result.Result.load())
 
     def clear(self):
         self.h = deque(maxlen=420)       # recent frames of this camera shot
@@ -414,6 +416,8 @@ class Engine:
         if e["t"] > max(s.arrival + 1.2, (s.hop[-1]["t"] if s.hop else 0) + 0.7) or t > 6:
             s.over = True
             return
+        if e["t"] > s.arrival - 0.6:
+            s.rim.append((e["t"], e["hoop"], e["f"].of(BALL)))
         if e["t"] < s.arrival - 0.05:
             e["ball"] = self._on_path(s, e)
             if e["ball"] is not None:
@@ -476,7 +480,16 @@ class Engine:
         last = s.log[-1]
         row = {**last, "t": e["t"], "stale": True}
         s.log.append(row)
-        if e["hoop"] is None or s.seen_made is not None:
+        if s.seen_made is not None:
+            return
+        if self.result and e["t"] > s.arrival + result.WAIT:
+            seen = [(t - s.arrival, *q) for t, *q in s.rim if t > s.arrival - result.BEFORE]
+            if e["t"] - s.arrival > result.last_up(seen) + result.WAIT:
+                s.seen_made = self.result(seen)
+                if s.seen_made is not None:
+                    row["p"] = float(s.seen_made)
+                    return
+        if e["hoop"] is None:
             return
         x1, y1, x2, y2 = e["hoop"][:4]
         w, h = x2 - x1, y2 - y1
@@ -485,18 +498,6 @@ class Engine:
             return
         x, y = e["ball"][:2]
         x, y = (x - (x1 + x2) / 2) / w, (y - y1) / h        # in hoop boxes, y down
-        # through the net: comes out right under it and falls straight down
-        if abs(x) < 0.4 and 0.45 < y < 2.2:
-            s.net.append((e["t"], x, y))
-            n = np.array([q for q in s.net if e["t"] - q[0] < 0.45])
-            if len(n) >= 3 and np.ptp(n[:, 1]) < 0.3 and np.ptp(n[:, 2]) > 0.15 and (np.diff(n[:, 2]) > -0.05).all():
-                s.seen_made = True
-                row["p"] = 1.0
-                return
-        if y > 2.2:                                         # on its way to the floor
-            s.seen_made = False
-            row["p"] = 0.0
-            return
         if abs(x) > 2.6 or y > 1.0:
             return
         x, y = e["ball"][:2]

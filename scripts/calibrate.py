@@ -1,8 +1,7 @@
 """Fit the probability model on the training games.
 
 Scores are leave-one-game-out: each game is predicted by a model that never saw
-it. The IN / OUT bars are picked from those scores too. The test games are not
-touched here.
+it. The test games are not touched here.
 """
 import pickle
 import sys
@@ -14,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from swish import model as M  # noqa: E402
 
-SURE = 0.75         # wanted accuracy when a call is locked
+SURE = 0.70         # how sure the model must be before it says IN or OUT
 
 
 def usable(r):
@@ -75,19 +74,11 @@ if __name__ == "__main__":
         print(f"  {b:.1f}s before the rim: n {len(k)}  auc {auc(p[k], y[k]):.3f}  "
               f"right {((p[k] > .5) == y[k]).mean():.3f}  simulator alone "
               f"{auc(X[k, 0], y[k]):.3f}")
-    # lowest bars that still reach the wanted accuracy on unseen games
-    grid = []
-    for hi in np.arange(0.55, 0.91, 0.025):
-        L = [r for r, c in locks(p, y, i, -1, hi)]
-        grid.append((hi, len(L), np.mean(L) if L else 0))
-    for name, G in (("IN", grid), ("OUT", [(lo, len(L), np.mean(L) if L else 0) for lo in np.arange(0.45, 0.09, -0.025)
-                                           for L in [[r for r, c in locks(p, y, i, lo, 2)]]])):
-        print(name, " ".join(f"{a:.2f}:{n}@{r:.2f}" for a, n, r in G))
-        ok = [a for a, n, r in G if r >= SURE and n >= 12]
-        if name == "IN":
-            hi = float(ok[0]) if ok else 0.9
-        else:
-            lo = float(ok[0]) if ok else 0.1
+    lo, hi = 1 - SURE, SURE
+    for name, bars in (("IN", [(-1, v) for v in (0.6, 0.65, 0.7, 0.75)]),
+                       ("OUT", [(v, 2) for v in (0.4, 0.35, 0.3, 0.25)])):
+        print(name, " ".join(f"{max(v[0], v[1] % 2):.2f}:{len(L)}@{np.mean([r for r, _ in L]):.2f}"
+                             for v in bars for L in [locks(p, y, i, *v)]))
     L = locks(p, y, i, lo, hi)
     print(f"bars {lo:.3f} / {hi:.3f}: locks {len(L)}/{len(shots)}, right {np.mean([r for r, _ in L]):.3f}, "
           f"median {np.median([left[c] for _, c in L]):.2f}s before the rim")
