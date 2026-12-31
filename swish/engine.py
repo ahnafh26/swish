@@ -1,0 +1,385 @@
+"""Goes through a broadcast frame by frame, spots shots and calls them.
+
+`Engine.feed` only ever knows the frames it has been given, so a call made at
+time t uses nothing after t.
+"""
+from collections import deque
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import camera as cam
+from . import physics as ph
+from .court import SLOT, side_points
+from .predict import Prior, ShotFit
+from .vision import BALL, HOOP, PLAYER, Frame
+
+RIM = np.array([0.0, 0.0, ph.RIM_Z])
+FAR = 0.13      # seconds of free flight wanted before believing a release
+
+
+@dataclass
+class Shot:
+    release: float                  # when the ball left the hand
+    seen: float                     # when we were sure of that
+    side: str
+    dist: float                     # metres from the rim
+    feet: np.ndarray
+    fit: ShotFit
+    first: int = 0                  # index of the release frame
+    log: list = field(default_factory=list)     # one dict per frame
+    arrival: float = 0.0            # expected time at the rim
+    seen_made: bool = None          # what the ball was seen doing afterwards
+    over: bool = False
+
+
+class Engine:
+    def __init__(self, prior=None, model=None, sims=300):
+        self.prior, self.model, self.sims = prior or Prior(), model, sims
+        self.shots = []
+        self.clear()
+
+    def clear(self):
+        self.h = deque(maxlen=420)       # recent frames of this camera shot
+        self.shift = np.zeros(2)
+        self.view = None                 # (side, C, roll)
+        self.live = None
+        self.quiet_until = -1.0
+
+    # ---- per frame -------------------------------------------------------
+    def feed(self, f: Frame):
+        """Returns the live Shot or None."""
+        if f.cut:
+            if self.live:
+                self.live.over = True
+            self.clear()
+        if f.flow is not None and len(f.flow[0]):
+            self.shift = self.shift + np.median(f.flow[1] - f.flow[0], axis=0)
+        e = dict(f=f, t=f.t, shift=self.shift.copy(), ball=None, hoop=None, pose=None, q=None)
+        hoops = f.of(HOOP, 0.3)
+        if len(hoops):
+            e["hoop"] = hoops[hoops[:, 4].argmax()]
+        self.h.append(e)
+        e["ball"] = self._pick_ball(f)
+        if self.live:
+            self._follow(e)
+        elif f.t > self.quiet_until:
+            self._look_for_release(e)
+        s = self.live
+        if s and s.over:
+            self.live = None
+            self.quiet_until = f.t + 0.3
+        return s
+
+    def _pick_ball(self, f):
+        """(x, y, r, conf) of the ball, following the recent track."""
+        b, s = f.of(BALL), f.size
+        if not len(b):
+            return None
+        c = np.concatenate([s, b[:, 4:5]], 1)
+        past = [e for e in list(self.h)[-10:-1] if e["ball"] is not None]
+        if past:
+            last = past[-1]
+            at = last["ball"][:2] - last["shift"]
+            gap = max(f.t - last["t"], 1e-3)
+            if len(past) > 2 and last["t"] > past[-3]["t"]:
+                o = past[-3]
+                vel = (at - (o["ball"][:2] - o["shift"])) / (last["t"] - o["t"])
+                at = at + vel * gap
+            d = np.linalg.norm(c[:, :2] - self.shift - at, axis=1)
+            ok = d < 18 + 1100 * gap
+            if ok.any():
+                i = np.where(ok)[0][np.argmax((c[:, 3] - d / 60)[ok])]
+                j = c[:, 3].argmax()
+                if not (c[j, 3] > 0.6 and c[i, 3] < 0.25):
+                    return c[i]
+        j = c[:, 3].argmax()
+        return c[j] if c[j, 3] > 0.35 else None
+
+    # ---- camera ----------------------------------------------------------
+    def _side(self):
+        votes = 0
+        for e in self.h:
+            if e["f"].court is not None:
+                k = e["f"].court
+                L, R = (list(side_points(s)) for s in ("left", "right"))
+                only_l = [i for i in L if i not in R]
+                only_r = [i for i in R if i not in L]
+                votes += k[only_l, 2].sum() - k[only_r, 2].sum()
+        hoops = [e["hoop"] for e in self.h if e["hoop"] is not None]
+        if hoops:
+            x = np.median([(b[0] + b[2]) / 2 for b in hoops[-20:]])
+            votes += 0.02 * (cam.CX - x)
+        return "left" if votes > 0 else "right"
+
+    def _obs(self, e, side):
+        """World points and pixels of one frame for the camera solve."""
+        X, U, w = [], [], []
+        k = e["f"].court
+        if k is not None:
+            for i, p in side_points(side).items():
+                if k[i, 2] > 0.5 and 2 < k[i, 0] < cam.W - 2 and 2 < k[i, 1] < cam.H - 2 \
+                        and i not in LOOSE:
+                    X.append(p), U.append(k[i, :2]), w.append(0.6 * k[i, 2])
+        if e["hoop"] is not None:
+            X.append(RIM), U.append(rim_px(e["hoop"], side)), w.append(1.5)
+        return np.array(X, float).reshape(-1, 3), np.array(U, float).reshape(-1, 2), np.array(w)
+
+    def _solve_view(self):
+        """Camera position from what has been seen so far. True if usable."""
+        side = self._side()
+        keys = [e for e in self.h if e["f"].court is not None and e["hoop"] is not None]
+        keys = [e for e in keys if len(self._obs(e, side)[0]) >= 6]
+        if len(keys) < 3:
+            return False
+        pick = keys if len(keys) <= 9 else [keys[i] for i in np.linspace(0, len(keys) - 1, 9).astype(int)]
+        C, roll, poses, err = cam.solve_clip([self._obs(e, side) for e in pick], side)
+        if err > 7:
+            return False
+        self.view = (side, C, roll)
+        for e in self.h:
+            e["pose"] = e["q"] = None
+        for e, p in zip(pick, poses):
+            e["pose"] = p
+        self._chain(pick[0])
+        return True
+
+    def _chain(self, first):
+        """Relative poses through background motion, from `first` onwards."""
+        roll, prev = self.view[2], None
+        for e in self.h:
+            if e is first:
+                e["q"] = e["pose"].copy()
+            elif prev is not None and prev["q"] is not None:
+                self._next(prev, e, roll)
+            prev = e
+
+    def _next(self, prev, e, roll):
+        a, b = e["f"].flow if e["f"].flow is not None else ((), ())
+        if len(a) > 60:
+            a, b = a[::len(a) // 45], b[::len(b) // 45]
+        e["q"] = cam.move(prev["q"], a, b, roll) if len(a) >= 8 else prev["q"].copy()
+
+    def _key(self, e):
+        """Absolute pose for a keyframe once the view is known."""
+        side, C, roll = self.view
+        if e["pose"] is None and e["f"].court is not None and e["q"] is not None:
+            X, U, w = self._obs(e, side)
+            if len(X) >= 6:
+                e["pose"] = cam.solve_pose(C, roll, X, U, w, e["q"], np.array([.02, .02, .03]))
+
+    def _poses(self, es):
+        """Smoothed poses: flow chain, moved onto the average of the keyframes."""
+        keys = [e for e in self.h if e["pose"] is not None and e["q"] is not None]
+        kt = np.array([e["t"] for e in keys])
+        kd = np.array([e["pose"] - e["q"] for e in keys])
+        med = np.median(kd, 0)
+        ok = np.abs(kd - med).max(1) < 0.02
+        if ok.sum() >= 2:
+            kt, kd = kt[ok], kd[ok]
+        out = []
+        for e in es:
+            w = np.exp(-np.abs(kt - e["t"]) / 1.0)
+            out.append(e["q"] + (w[:, None] * kd).sum(0) / w.sum())
+        return np.array(out)
+
+    # ---- release ---------------------------------------------------------
+    def _free(self, e):
+        """Is the ball clear of every player's body?"""
+        x, y, r = e["ball"][:3]
+        p = e["f"].boxes
+        p = p[(p[:, 5] == PLAYER) & (p[:, 4] > 0.3)]
+        inside = (x > p[:, 0]) & (x < p[:, 2]) & (y > p[:, 1] - 0.4 * r) & (y < p[:, 3])
+        return not inside.any()
+
+    def _look_for_release(self, e):
+        if e["ball"] is None or not self._free(e):
+            return
+        run = []
+        miss = 0
+        for k in range(len(self.h) - 1, -1, -1):
+            g = self.h[k]
+            if e["t"] - g["t"] > 0.6 or miss > 0.07:
+                break
+            if g["ball"] is None:
+                miss += self.h[min(k + 1, len(self.h) - 1)]["t"] - g["t"] or 0.017
+                continue
+            if not self._free(g):
+                break
+            miss = 0
+            run.append(k)
+        run = run[::-1]
+        if len(run) < 4 or e["t"] - self.h[run[0]]["t"] < FAR - 1e-6:
+            return
+        P = np.array([self.h[k]["ball"][:2] - self.h[k]["shift"] for k in run])
+        t = np.array([self.h[k]["t"] for k in run])
+        vx, vy = np.polyfit(t - t[0], P, 1)[0]
+        hoop = [g["hoop"] for g in list(self.h)[-30:] if g["hoop"] is not None]
+        if not hoop or vy > -90:             # must be going up on screen
+            return
+        hx = (hoop[-1][0] + hoop[-1][2]) / 2
+        if vx * (hx - e["ball"][0]) < 0 and abs(hx - e["ball"][0]) > 120:
+            return
+        if self.view is None and not self._solve_view():
+            self.quiet_until = e["t"] + 0.05
+            return
+        self._try_shot(e, run)
+
+    def _shooter(self, k):
+        """Feet position (x, y) of the player who had the ball at frame k."""
+        side, C, roll = self.view
+        ball = self.h[k]["ball"]
+        b = self._players(self.h[k])
+        if not len(b):
+            return None
+        cx, w = (b[:, 0] + b[:, 2]) / 2, b[:, 2] - b[:, 0]
+        dx = np.maximum(np.abs(ball[0] - cx) - 0.5 * w, 0)
+        dy = np.maximum(b[:, 1] - ball[1], 0) + 3 * np.maximum(ball[1] - b[:, 1] - 0.4 * (b[:, 3] - b[:, 1]), 0)
+        i = np.argmin(dx + dy)
+        if (dx + dy)[i] > 0.9 * (b[i, 3] - b[i, 1]):
+            return None
+        box, es, feet = b[i], [], []
+        for j in range(k, max(k - 45, -1), -1):
+            g = self.h[j]
+            if g["q"] is None or self.h[k]["t"] - g["t"] > 0.7:
+                break
+            c = self._players(g)
+            if len(c):
+                iou = _iou(box, c)
+                if iou.max() > 0.4:
+                    box = c[iou.argmax()]
+                    es.append(g)
+                    feet.append([(box[0] + box[2]) / 2, box[3] - 2])
+        if not es:
+            return None
+        d = cam.rays(self._poses(es), roll, np.array(feet))
+        g = C + d * (-C[2] / np.minimum(d[:, 2], -0.02))[:, None]
+        # while in the air the feet look further away than they are, so use the
+        # frames where they look closest to the camera
+        depth = np.linalg.norm(g[:, :2] - C[:2], axis=1)
+        near = depth <= np.quantile(depth, 0.35) + 1e-9
+        return np.median(g[near, :2], axis=0)
+
+    @staticmethod
+    def _players(e):
+        b = e["f"].boxes
+        return b[(b[:, 5] == PLAYER) & (b[:, 4] > 0.3)]
+
+    def _try_shot(self, e, run):
+        side, C, roll = self.view
+        if any(self.h[k]["q"] is None for k in run):
+            return
+        for g in self.h:
+            self._key(g)
+        feet = self._shooter(run[0])
+        if feet is None:
+            return
+        dist = float(np.hypot(*feet))
+        if not 2.0 < dist < 13.0:
+            return
+        ref = np.array([*(feet * (1 - 0.25 / dist)), 2.65])
+        es = [self.h[k] for k in run]
+        poses = self._poses(es)
+        t0 = es[0]["t"]
+        fit = ShotFit(C, roll, ref, self.prior)
+        uv = np.array([g["ball"][:2] for g in es])
+        try:
+            fit.update([g["t"] - t0 for g in es], poses, uv)
+        except np.linalg.LinAlgError:
+            return
+        land = fit.landing()[0]
+        speed = np.linalg.norm(fit.x[3:])
+        if fit.rms > 2.2 or np.abs(land).max() > 1.3 or not 4 < speed < 16 or fit.x[5] < 2:
+            return
+        # walk back to the frame where the path and the ball part ways
+        k0 = run[0]
+        for k in range(run[0] - 1, max(run[0] - 9, -1), -1):
+            g = self.h[k]
+            if g["ball"] is None or g["q"] is None:
+                continue
+            p = ph.flight(fit.x[None, :3], fit.x[None, 3:], [g["t"] - t0])[0]
+            if np.linalg.norm(cam.project(self._poses([g]), C, roll, p) - g["ball"][:2]) > 5:
+                break
+            k0 = k
+        s = Shot(self.h[k0]["t"], e["t"], side, dist, feet, ShotFit(C, roll, ref, self.prior))
+        s.first = k0
+        s.entries = [g for g in list(self.h)[k0:] if g["ball"] is not None and g["q"] is not None]
+        self.live = s
+        self.shots.append(s)
+        self._refit(s, e)
+
+    # ---- in flight -------------------------------------------------------
+    def _follow(self, e):
+        s = self.live
+        prev = self.h[-2]
+        self._next(prev, e, self.view[2])
+        self._key(e)
+        t = e["t"] - s.release
+        if e["t"] > s.arrival + 1.6 or t > 4.5:
+            s.over = True
+            return
+        if e["ball"] is not None and e["t"] < s.arrival - 0.02:
+            s.entries.append(e)
+            self._refit(s, e)
+        elif e["t"] < s.arrival - 0.02:
+            s.log.append({**s.log[-1], "t": e["t"], "stale": True})
+        else:
+            self._after(s, e)
+
+    def _refit(self, s, e):
+        es = s.entries
+        ts = np.array([g["t"] for g in es]) - s.release
+        uv = np.array([g["ball"][:2] for g in es])
+        conf = np.array([g["ball"][3] for g in es])
+        s.fit.update(ts, self._poses(es), uv, self.prior.px * np.where(conf < 0.3, 2.0, 1.0))
+        p, hit = s.fit.probability(self.sims)
+        land, cov = s.fit.landing()
+        s.arrival = s.release + _rim_time(s.fit.x)
+        row = dict(t=e["t"], flown=e["t"] - s.release, sim=p, hit=hit, along=land[0], across=land[1],
+                   sd_along=np.sqrt(cov[0, 0]), sd_across=np.sqrt(cov[1, 1]), dist=s.dist,
+                   rms=s.fit.rms, n=len(es), left=s.arrival - e["t"],
+                   angle=np.degrees(np.arctan2(s.fit.x[5], np.hypot(*s.fit.x[3:5]))))
+        row["p"] = float(self.model(row)) if self.model else p
+        s.log.append(row)
+
+    def _after(self, s, e):
+        """Watch the ball around the net, to know what really happened."""
+        s.log.append({**s.log[-1], "t": e["t"], "stale": True})
+        if e["hoop"] is None or e["ball"] is None:
+            return
+        x1, y1, x2, y2 = e["hoop"][:4]
+        w, h = x2 - x1, y2 - y1
+        x, y = e["ball"][:2]
+        s.net = getattr(s, "net", 0)
+        s.net += (x1 + 0.12 * w < x < x2 - 0.12 * w) and (y1 + 0.45 * h < y < y2 + 0.25 * h)
+        s.seen_made = s.net >= 3
+
+
+LOOSE = {SLOT[i] for i in (8, 34, 11, 33)}     # labels sit off their real spot
+
+
+def rim_px(box, side):
+    """Rim centre inside a hoop box (box covers rim and net)."""
+    x1, y1, x2, y2 = box[:4]
+    return np.array([(x1 + x2) / 2 + RIM_AT[0] * (x2 - x1) * cam.world_sign(side),
+                     y1 + RIM_AT[1] * (y2 - y1)])
+
+
+RIM_AT = [0.0, 0.25]
+
+
+def _iou(a, b):
+    x = np.minimum(a[2], b[:, 2]) - np.maximum(a[0], b[:, 0])
+    y = np.minimum(a[3], b[:, 3]) - np.maximum(a[1], b[:, 1])
+    i = np.maximum(x, 0) * np.maximum(y, 0)
+    return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1]) - i)
+
+
+def _rim_time(x):
+    """Seconds from release until the ball comes down to rim height."""
+    p, v = x[None, :3], x[None, 3:]
+    for i in range(240):
+        p, v = ph.step(p, v, 1 / 60)
+        if v[0, 2] < 0 and p[0, 2] < ph.RIM_Z:
+            return (i + 1) / 60
+    return 4.0
