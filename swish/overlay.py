@@ -34,28 +34,34 @@ def path(img, shot, pose, view):
             cv2.line(img, a, b, WHITE if flown else (120, 220, 255), 3 if flown else 2, cv2.LINE_AA)
 
 
-def panel(img, shot, score=None):
-    """Release call (never changes), live number, and what happened."""
-    x, y, w, h = 24, 96, 330, 150
+def panel(img, shot):
+    """The release call (never changes), the live number and what happened."""
+    x, y, w, h = 24, 96, 372, 158
     box(img, (x, y), (x + w, y + h), DARK)
-    feet = shot.dist / 0.3048
-    text(img, f"{feet:.0f} FT SHOT", (x + 14, y + 26), 0.55, GREY)
-    first = shot.calls.get("release")
-    text(img, "AT RELEASE", (x + 14, y + 54), 0.45, GREY)
-    if first:
-        text(img, first["call"], (x + 14, y + 82), 0.85, COLOR[first["call"]], 2)
-        text(img, f"+{first['after']:.2f}s", (x + 14, y + 102), 0.42, GREY)
-    lock = shot.calls.get("lock")
-    text(img, "LOCKED" if lock else "LIVE", (x + 180, y + 54), 0.45, GREY)
-    if lock:
-        text(img, lock["call"], (x + 180, y + 82), 0.85, COLOR[lock["call"]], 2)
-        text(img, f"+{lock['after']:.2f}s, {lock['left']:.2f}s early", (x + 180, y + 102), 0.42, GREY)
+    first, lock = shot.calls["release"], shot.calls.get("lock")
+    last = shot.log[-1]
+    a, b = x + 14, x + 204
+    text(img, f"{shot.dist / 0.3048:.0f} FT SHOT", (a, y + 26), 0.55, GREY)
+
+    text(img, "AT RELEASE", (a, y + 54), 0.45, GREY)
+    text(img, first["call"], (a, y + 82), 0.85, COLOR[first["call"]], 2)
+    text(img, f"{100 * first['p']:.0f}% to go in", (a, y + 104), 0.45, GREY)
+
+    if shot.seen_made is not None:
+        went = "IN" if shot.seen_made else "OUT"
+        text(img, "IT WENT", (b, y + 54), 0.45, GREY)
+        text(img, went, (b, y + 82), 0.85, COLOR[went], 2)
+    elif last.get("hop") or last["t"] > shot.arrival:
+        text(img, "ON THE RIM", (b, y + 54), 0.45, GREY)
+        text(img, f"{100 * last['p']:.0f}%", (b, y + 82), 0.85, WHITE, 2)
     else:
-        text(img, f"{100 * shot.log[-1]['p']:.0f}%", (x + 180, y + 82), 0.85, WHITE, 2)
-    p = shot.log[-1]["p"]
-    cv2.rectangle(img, (x + 14, y + 120), (x + w - 14, y + 132), (70, 66, 62), -1)
-    cv2.rectangle(img, (x + 14, y + 120), (x + 14 + int((w - 28) * p), y + 132),
+        text(img, "LIVE", (b, y + 54), 0.45, GREY)
+        text(img, f"{100 * last['p']:.0f}%", (b, y + 82), 0.85, WHITE, 2)
+    if lock:
+        text(img, f"called {lock['call']} {lock['left']:.1f}s early", (b, y + 104), 0.45, COLOR[lock["call"]])
+    elif last["t"] > shot.arrival:
+        text(img, "no call made", (b, y + 104), 0.45, GREY)
+    p = last["p"]
+    cv2.rectangle(img, (a, y + 124), (x + w - 14, y + 138), (70, 66, 62), -1)
+    cv2.rectangle(img, (a, y + 124), (a + int((w - 28) * p), y + 138),
                   COLOR["IN"] if p >= 0.5 else COLOR["OUT"], -1)
-    if score:
-        box(img, (x, y + h + 6), (x + w, y + h + 34), DARK)
-        text(img, score, (x + 14, y + h + 26), 0.5, WHITE)
