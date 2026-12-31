@@ -496,14 +496,9 @@ class Engine:
         s.fit.update(ts, poses, uv, self.prior.px * np.where(conf < 0.3, 2.0, 1.0)
                      * np.where(ts < 0.05, 5.0, 1.0))      # fingertips may still be pushing
         s.track = ts, poses, uv, conf
-        p, hit = s.fit.probability(self.sims)
-        land, cov = s.fit.landing()
         s.arrival = s.release + _rim_time(s.fit.x)
-        court = s.fit.axes.T @ land
-        row = dict(t=e["t"], x=court[0], depth=court[1] * cam.world_sign(s.side), flown=e["t"] - s.release, sim=p, hit=hit, along=land[0], across=land[1],
-                   sd_along=np.sqrt(cov[0, 0]), sd_across=np.sqrt(cov[1, 1]), dist=s.dist,
-                   rms=s.fit.rms, n=len(es), left=s.arrival - e["t"],
-                   angle=np.degrees(np.arctan2(s.fit.x[5], np.hypot(*s.fit.x[3:5]))))
+        row = row_of(s.fit, s.side, s.dist, e["t"] - s.release, len(es), self.sims)
+        row["t"], p = e["t"], row["sim"]
         row["p"] = float(self.model(row)) if self.model else p
         s.log.append(row)
         self._call(s, row)
@@ -587,6 +582,18 @@ class Engine:
         i = np.where(ok)[0][np.argmax((c[:, 3] - 0.5 * d)[ok])]
         s.at_rim = e["t"], q[i]
         return c[i]
+
+
+def row_of(fit, side, dist, flown, n, sims=300):
+    """The forecast of one fit as plain numbers."""
+    p, hit = fit.probability(sims)
+    land, cov = fit.landing()
+    court = fit.axes.T @ land
+    return dict(x=court[0], depth=court[1] * cam.world_sign(side), flown=flown, sim=p, hit=hit,
+                along=land[0], across=land[1], sd_along=np.sqrt(max(cov[0, 0], 0)),
+                sd_across=np.sqrt(max(cov[1, 1], 0)), dist=dist, rms=fit.rms, n=n,
+                left=_rim_time(fit.x) - flown, off=float(fit.axes[0, 1]) * cam.world_sign(side),
+                angle=np.degrees(np.arctan2(fit.x[5], np.hypot(*fit.x[3:5]))))
 
 
 def rim_px(box, side):
