@@ -1,0 +1,53 @@
+"""Replay cached clips through the caller and save every shot with its result.
+
+    python scripts/replay.py train        -> data/shots_train.pkl
+"""
+import csv
+import pickle
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from swish.engine import Engine  # noqa: E402
+
+THREE = 5.9     # metres; feet closer than this are not the labelled three
+
+
+def one(r, **kw):
+    f = (ROOT / "data/cache" / r["path"]).with_suffix(".pkl")
+    e = Engine(**kw)
+    err = None
+    try:
+        for fr in pickle.load(open(f, "rb")):
+            e.feed(fr)
+    except Exception as x:      # keep going, but count it
+        err = repr(x)
+    found = [s for s in e.shots if s.dist > THREE]
+    s = found[-1] if found else None
+    out = dict(path=r["path"], game=r["game"], make=int(r["make"]), title=r["title"], err=err,
+               n_shots=len(e.shots), n_threes=len(found))
+    if s:
+        out.update(release=s.release, seen=s.seen, dist=s.dist, side=s.side, arrival=s.arrival,
+                   seen_made=s.seen_made, rows=[x for x in s.log if "stale" not in x])
+    return out
+
+
+def cached(split):
+    rows = [r for r in csv.DictReader(open(ROOT / "clips/shots.csv", encoding="utf8")) if r["split"] == split]
+    return [r for r in rows if (ROOT / "data/cache" / r["path"]).with_suffix(".pkl").exists()]
+
+
+if __name__ == "__main__":
+    split = sys.argv[1]
+    rows, t0 = cached(split), time.time()
+    with ProcessPoolExecutor(5) as ex:
+        res = list(ex.map(one, rows, chunksize=2))
+    pickle.dump(res, open(ROOT / f"data/shots_{split}.pkl", "wb"))
+    ok = [r for r in res if "rows" in r]
+    print(f"{len(res)} clips, {len(ok)} with a three found, {sum(r['err'] is not None for r in res)} errors, "
+          f"{sum(r['n_threes'] > 1 for r in res)} with extra threes, {time.time() - t0:.0f}s")
+    for e in {r["err"] for r in res if r["err"]}:
+        print("  ", e)
