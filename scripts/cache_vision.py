@@ -9,6 +9,7 @@ import argparse
 import csv
 import os
 import pickle
+import random
 import sys
 import time
 from contextlib import closing
@@ -79,6 +80,7 @@ if __name__ == "__main__":
     a.add_argument("splits", nargs="+")
     a.add_argument("--part", default="0/1")
     a.add_argument("--joints", action="store_true", help="everyone's joints too, as call.py does")
+    a.add_argument("--sample", type=int, help="only this many clips, drawn at random")
     a = a.parse_args()
     k, n = map(int, a.part.split("/"))
     cv2.setNumThreads(2)
@@ -87,7 +89,10 @@ if __name__ == "__main__":
         if r["split"] in a.splits:
             count[r["game"]] = count.get(r["game"], 0) + 1
             todo.append((count[r["game"]], r["path"]))
-    todo = [p for _, p in sorted(todo)][k::n]      # a few from every game first
+    todo = [p for _, p in sorted(todo)]      # a few from every game first
+    if a.sample:
+        todo = random.Random(1).sample(todo, a.sample)
+    todo = todo[k::n]
     eyes, t0, frames_done, i = Eyes(joints=a.joints), time.time(), 0, 0
     left = {p for p in todo if not (OUT / p).with_suffix(".pkl").exists()}
     quiet = time.time()
