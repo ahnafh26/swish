@@ -200,3 +200,11 @@ first reads in 83 and locks in 80. Output rows increased from 135 to 138
 including placeholders for clips without a track. Multiple tracks can be
 different plays or duplicates. Do not credit a recovered shot until its release
 is matched to the labeled attempt. The longer search remains experimental.
+
+Coverage replayed with the live settings and the remembered camera spot
+(python scripts/coverage_now.py blind, then season), on the same 1,121 reused threes:
+1,086 tracked, 1,079 first reads, 1,041 locks, 739 right (71.0%). Most of the gain over
+the 995 first reads above comes from counting tracks placed nearer than three range. There
+are 87 of those, their 75 locks were right 46 times (61%, no better than always OUT), and
+some may be another play. Tracks placed in three range went from 995 to 999.
+Shots placed within 2 m of the rim are followed but not called.
