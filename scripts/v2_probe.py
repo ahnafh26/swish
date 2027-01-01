@@ -109,17 +109,17 @@ if __name__ == "__main__":
     y, games = np.array([r["make"] for r in rs]), np.array([r["game"] for r in rs])
     feet = np.array([[r["feet"], abs(r["feet"] - 24)] for r in rs])
     print(f"\n{a.net}, pictures up to {a.cut}: {len(rs)} threes, {len(set(games))} games")
-    report("distance only", scored(None, y, games, feet), y)
+    report("distance only", scored(None, y, games, feet), y, folds(games))
     for v, x in xs.items():
-        report(v, scored(x, y, games), y)
-    report("all views + distance", scored(np.hstack(list(xs.values())), y, games, feet), y)
+        report(v, scored(x, y, games), y, folds(games))
+    report("all views + distance", scored(np.hstack(list(xs.values())), y, games, feet), y, folds(games))
     known = np.array([r["player"] is not None for r in rs])
     if known.sum() > 500:
         rk, yk, gk = [r for r, q in zip(rs, known) if q], y[known], games[known]
         hit = habits(rk, yk, gk)[:, None]
         hit = np.where(np.isnan(hit), yk.mean(), hit)
-        report("shooter's own average + distance", scored(None, yk, gk, np.hstack([hit, feet[known]])), yk)
+        report("shooter's own average + distance", scored(None, yk, gk, np.hstack([hit, feet[known]])), yk, folds(gk))
         for v, x in xs.items():
             d = own(x[known], rk, gk)
             ok = ~np.isnan(d[:, 0])
-            report(f"{v}, against the shooter's own form", scored(d[ok], yk[ok], gk[ok]), yk[ok])
+            report(f"{v}, against the shooter's own form", scored(d[ok], yk[ok], gk[ok]), yk[ok], folds(gk[ok]))

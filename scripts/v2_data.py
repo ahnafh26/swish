@@ -65,10 +65,21 @@ def auc(p, y):
     return (r[y == 1].sum() - n * (n + 1) / 2) / (n * (len(y) - n))
 
 
-def report(name, p, y, games=None):
-    """Right at p >= 0.5, against always saying the commoner side; ranking score with its error."""
-    a, n1 = auc(p, y), y.sum()
-    se = np.sqrt((a * (1 - a) + (n1 - 1) * (a / (2 - a) - a * a) + (len(y) - n1 - 1) * (2 * a * a / (1 + a) - a * a)) / (n1 * (len(y) - n1)))
+def report(name, p, y, fold=None):
+    """Right at p >= 0.5, against always saying the commoner side; ranking score with its error.
+    Ranked inside each fold: a model with nothing to say just repeats the average of its
+    training games, which is high exactly when the left out games were low, and mixing
+    the folds turns that into a score below 0.5."""
+    fold = np.zeros(len(y), int) if fold is None else fold
+    parts = []
+    for k in np.unique(fold):
+        q = fold == k
+        a, n1, n0 = auc(p[q], y[q]), y[q].sum(), (1 - y[q]).sum()
+        v = (a * (1 - a) + (n1 - 1) * (a / (2 - a) - a * a) + (n0 - 1) * (2 * a * a / (1 + a) - a * a)) / (n1 * n0)
+        parts.append((a, v))
+    a, v = np.array(parts).T
+    w = (1 / v) / (1 / v).sum()
+    a, se = (w * a).sum(), np.sqrt(1 / (1 / v).sum())
     right, base = ((p >= 0.5) == (y == 1)).mean(), max(y.mean(), 1 - y.mean())
     print(f"{name:<38} auc {a:.3f} +-{se:.3f}   right {100 * right:.1f}%  (always the same side {100 * base:.1f}%)  n={len(y)}", flush=True)
     return a, right
