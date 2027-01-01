@@ -139,3 +139,20 @@ Adjustment subtracts the training log class weight. These are development result
 The offline anchor time comes from a detector that uses later frames to locate
 the attempt. No pixels after that estimate enter the crop, but the estimate can
 miss true separation. This does not validate live release timing. No model promoted.
+
+## Wrist timing and flight teacher
+
+Run scripts/v3_timing.py on cached season tracks. On 427 matched shots the original estimate
+agreed with fitted flight within 33.4 ms on 267 shots, wrist crossing with fallback on 198,
+and a game-held-out correction on 268. Both wrist methods use a window around the existing
+estimate, including later observations. This is offline annotation research. The fitted
+reference is not a manual finger separation label. Keep the existing timer.
+
+Run scripts/v3_distill.py on cached BARD trajectories and release MViT features.
+Five outer game folds and four inner folds for training targets keep the teacher
+from seeing games it labels. The teacher uses trajectory estimates through the end of
+tracking. The student uses three frozen release views and a kernel ridge classifier.
+On 3,198 development shots the flight teacher reached 71.0% accuracy (AUC .783).
+Hard, half-soft and all-soft students reached 58.7%, 58.9% and 59.0% (AUC .492,
+.498 and .506). The last predicted OUT on every shot, tying the baseline.
+These are separate data from the season timing check. No live changes or new blind draw.

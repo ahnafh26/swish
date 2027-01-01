@@ -25,3 +25,21 @@ def test_anchor_ignores_future_and_stale_detections(monkeypatch):
     assert np.array_equal(center(z), [25,25])
     z["ball"][1,4] = 0
     assert center(z) is None
+
+
+def test_release_crossing(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from v3_timing import crossing
+    assert crossing([0,.03,.06],[.1,.12,.2]) == pytest.approx(.045)
+    assert crossing([0,.03,.2],[.1,.12,.2]) is None
+    assert crossing([0,.03,.06],[.2,.12,.2]) is None
+
+
+def test_teacher_rejects_game_overlap(monkeypatch):
+    import numpy as np
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from v3_distill import teach
+    with pytest.raises(AssertionError):
+        teach(None,None,np.array(["same","same"]),[0],[1])
