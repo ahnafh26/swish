@@ -48,6 +48,19 @@ The program was frozen in commit `b463336` and run once. It found 472 of the 520
 | Only the calls it was sure of | 155 of 186 | **83%** | 77-88% |
 | ... with `--sure 90` | 89 of 97 | 92% | 85-96% |
 
+**Checked again on other games.** The same version on 601 threes drawn at random from the 2025-26 Celtics season and
+the 2026 Knicks playoffs, none of them used before, 523 found:
+
+| | right | | 95% range |
+|---|---|---|---|
+| Always say OUT | 327 of 523 | 63% | 58-67% |
+| First read | 325 of 523 | 62% | 58-66% |
+| **Locked call, every shot** | 365 of 523 | **70%** | 66-74% |
+| Only the calls it was sure of | 180 of 218 | **83%** | 77-87% |
+
+Both tests together: **713 of 995 locked calls right, 72%**, against 62% for always saying OUT, and 335 of 404 sure
+calls, 83%. All of them are in [docs/blind_test_season.csv](docs/blind_test_season.csv).
+
 Every clip, right or wrong, is in [docs/blind_test_2.csv](docs/blind_test_2.csv). The same test at the rim
 itself gives 76%. The first version got 70% there
 on its own [blind test](docs/blind_test.csv).
@@ -66,6 +79,10 @@ can differ by a few centimetres at the rim, and in the first tenths of a second 
 can hardly tell how far away it is. Even on 19,355 threes measured in 3D by the cameras in NBA arenas, the first
 0.2 s of flight do no better than always saying OUT. The shooter's body, arms and the nearest defender do not
 help either. See [docs/notes.md](docs/notes.md).
+
+A second attempt with 5,976 threes, video networks trained on the hands and the body, a teacher that saw the whole
+flight and every shooter compared with their own usual form ended at the same place: 60.7% at the release, exactly what
+always saying OUT gets.
 
 ### Famous shots
 
