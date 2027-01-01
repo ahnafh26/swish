@@ -46,6 +46,7 @@ class Shot:
     hops: int = 0
     calls: dict = field(default_factory=dict)       # "release" and "lock"
     selective: bool = False
+    late: bool = False
     passed: bool = False
     over: bool = False
     lost: bool = False
@@ -499,7 +500,7 @@ class Engine:
             if feet is None:
                 return False
         dist = float(np.hypot(*feet))
-        if not 2.0 < dist < 13.0:
+        if not (0.25 if self.twos else 2.0) < dist < (30.0 if self.twos else 13.0):
             return False
         ref = np.array([*(feet * (1 - 0.25 / dist)), 2.65])
         es = [self.h[k] for k in run]
@@ -622,10 +623,14 @@ class Engine:
                         (max(prev["p"], row["p"]) <= 0.20 or min(prev["p"], row["p"]) >= 0.70))
         c = dict(call="IN" if row["p"] >= 0.5 else "OUT", p=row["p"], t=row["t"], after=row["flown"],
                  left=row["left"], sure=sure, at_release=self.at_release)
-        if self.selective:
-            c["net_lead"] = row["left"] - lag
+        if self.selective or self.twos:
+            delay = max(0., time.perf_counter() - self.capture_at) if self.capture_at is not None else 0.
+            c["net_lead"] = row["left"] - delay
+            if self.twos and (getattr(s, "late", False) or c["net_lead"] <= 0):
+                s.late = "lock" not in s.calls
+                return
         s.calls.setdefault("release", c)
-        if sure or self.at_release or (not self.selective and self.last is not None and row["left"] <= self.last):
+        if sure or self.at_release or (not self.selective and self.last is not None and c.get("net_lead", row["left"]) <= self.last):
             s.calls.setdefault("lock", c)
 
     def _after(self, s, e):

@@ -94,6 +94,14 @@ def panel(img, shot):
     a, b = x + 14, x + 204
     p = lock["p"] if lock else last["p"]      # that call and its number both stay
     text(img, f"{shot.dist / 0.3048:.0f} FT SHOT", (a, y + 26), 0.55, GREY)
+    if shot.late and not shot.calls:
+        text(img, "TOO LATE", (a, y + 90), 1.0, GREY, 2)
+        return
+    if shot.late or (shot.over and not lock and "release" in shot.calls and not shot.selective):
+        first = shot.calls["release"]
+        text(img, "FIRST ONLY", (a, y + 62), .6, GREY)
+        text(img, first["call"], (a, y + 105), 1.1, WHITE, 2)
+        return
     if shot.selective and not lock and not shot.passed:
         text(img, "TRACKING", (a, y + 90), 1.0, GREY, 2)
         return
@@ -105,7 +113,7 @@ def panel(img, shot):
         text(img, "no call", (a, y + 106), 0.5, GREY)
         return
     if lock:
-        early = "CALLED AT RELEASE" if lock.get("at_release") else f"LOCKED {max(lock['left'], 0):.1f}s EARLY"
+        early = "CALLED AT RELEASE" if lock.get("at_release") else f"LOCKED {max(lock.get('net_lead', lock['left']), 0):.1f}s EARLY"
         text(img, early, (b, y + 26), 0.45, GREY)
         text(img, lock["call"], (a, y + 100), 2.0, COLOR[lock["call"]], 4)
     else:

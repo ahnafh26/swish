@@ -16,7 +16,7 @@ import numpy as np
 from swish import overlay
 from swish.engine import THREE
 from swish.live import Live, playing, screen
-from swish.vision import ahead, frames
+from swish.vision import BALL, HOOP, ahead, frames
 
 
 def pick(monitor):
@@ -37,11 +37,12 @@ def zone(dist):
     return "three-range" if dist >= THREE else "mid-range" if dist >= 3 else "short"
 
 
-def tally(shots):
-    eligible = [s for s in shots if s.dist >= THREE]
+def tally(shots, all_ranges=False):
+    eligible = [s for s in shots if all_ranges or s.dist >= THREE]
     locked = [s for s in eligible if "lock" in s.calls]
     known = [s for s in locked if s.seen_made is not None]
-    return dict(tracked=len(eligible), calls=len(locked), read=len(known),
+    return dict(first=sum("release" in s.calls for s in eligible), lost=sum(bool(s.lost) for s in eligible),
+                tracked=len(eligible), calls=len(locked), read=len(known),
                 matched=sum(int((s.calls["lock"]["call"] == "IN") == s.seen_made) for s in known))
 
 
@@ -52,7 +53,7 @@ def main():
     a.add_argument("--area", help="x,y,w,h on the screen, instead of dragging")
     a.add_argument("--video", help="play this file instead of watching the screen")
     a.add_argument("--sure", default="80", choices=["70", "80", "90"], help="how sure to be before locking the call early")
-    a.add_argument("--twos", action="store_true", help="experimental calls for shorter shots")
+    a.add_argument("--twos", action="store_true", help="include experimental shorter shots (default)")
     a.add_argument("--v7", action="store_true", help="selective three-point calls only")
     a.add_argument("--at-release", action="store_true", help="lock the first read and keep it. Right no more often than always saying OUT")
     a.add_argument("--seconds", type=float, help="stop after this long")
@@ -61,6 +62,7 @@ def main():
     a = a.parse_args()
     if a.v7 and (a.twos or a.at_release or a.sure != "80"):
         raise SystemExit("--v7 uses its own three-point lock policy, omit --twos, --at-release and --sure")
+    a.twos = not a.v7
     cv2.setNumThreads(4)
     if a.video:
         live = Live(playing(ahead(frames(a.video))), a.sure, clock=False, at_release=a.at_release, twos=a.twos, selective=a.v7)
@@ -76,6 +78,7 @@ def main():
             u = ctypes.windll.user32
             if u.GetSystemMetrics(76) + u.GetSystemMetrics(78) >= u.GetSystemMetrics(0) + 1000:
                 cv2.moveWindow("swish", u.GetSystemMetrics(0) + 25, 60)
+    missed = []
     shown, hint, told, t0, black = None, None, set(), time.time(), False
     while not live.stop.is_set() and not (a.seconds and time.time() - t0 > a.seconds):
         o = live.latest()
@@ -90,7 +93,7 @@ def main():
         if o["hint"] and o["hint"] is not hint:
             hint = o["hint"]
             if not a.v7:
-                print(f"{now}  shot, {100 * hint['p']:.0f}% usual from there")
+                print(f"{now}  possible release")
         if s:
             shown = (s, o["t"])
             for k, word in (("release", "first read"), ("lock", "LOCKED")):
@@ -101,15 +104,29 @@ def main():
                           f"{c['after']:.2f}s after release, {c.get('net_lead', c['left']):.2f}s before the rim")
         if not a.hide:
             img = o["img"].copy()
-            overlay.draw(img, o["frame"], s, None if a.v7 else o["hint"], o["pose"], o["view"],
+            overlay.draw(img, o["frame"], s, None, o["pose"], o["view"],
                          shown[0] if shown and o["t"] - shown[1] < 2.0 else None)
-            if a.v7:
+            if not a.v7:
+                stats = tally(live.eng.shots, True)
+                ball = len(o["frame"].of(BALL)) > 0
+                rim = len(o["frame"].of(HOOP, 0.3)) > 0
+                line = (f"WATCHING {live.count['done']}   Ball {'yes' if ball else '-'}   Rim {'yes' if rim else '-'}"
+                        f"   Detected {stats['tracked']}   First {stats['first']}   Locked {stats['calls']}"
+                        f"   Lost {stats['lost']}   M: missed {len(missed)}")
+                cv2.rectangle(img, (15, 10), (1255, 49), overlay.DARK, -1)
+                overlay.text(img, line, (25, 37), .57)
+                if s and s.dist < THREE:
+                    overlay.text(img, "Experimental close-range estimate", (24, 525), .55)
+            else:
                 stats = tally(live.eng.shots)
                 line = f"WATCHING {live.count['done']}   " + "{calls}/{tracked} called    Auto agreement {matched}/{read}".format(**stats)
                 cv2.rectangle(img, (15, 10), (810, 49), overlay.DARK, -1)
                 overlay.text(img, line, (25, 37), .59)
             cv2.imshow("swish", img)
-            if cv2.waitKey(1) == ord("q"):
+            key = cv2.waitKey(1)
+            if key == ord("m"):
+                missed.append(round(o["t"], 3))
+            if key == ord("q"):
                 break
     live.stop.set()
     if live.error:
@@ -126,13 +143,16 @@ def main():
     if known:
         print(f"locked call right on {sum(known)} of {len(known)} shots whose result could be read")
     if a.log:
+        associated = {id(s.hint) for s in live.eng.shots if s.hint is not None}
+        candidates = [round(h["t"], 3) for h in live.eng.hints if id(h) not in associated]
         r = lambda c: c and {k: round(float(v), 3) if isinstance(v, float) else v for k, v in c.items()}
         rows = [dict(release=round(s.release, 2), feet=round(s.dist / 0.3048, 1), alert=s.hint and round(s.hint["t"], 2),
                      seen=round(s.seen, 2), first=r(s.calls.get("release")), lock=r(s.calls.get("lock")),
-                     zone=zone(s.dist), passed=s.passed, lost=s.lost, went=went[s.seen_made]) for s in live.eng.shots]
+                     zone=zone(s.dist), late=s.late, passed=s.passed, lost=s.lost, went=went[s.seen_made]) for s in live.eng.shots]
         with open(a.log, "w") as f:
             json.dump(dict(pictures=n, source="replay" if a.video else "screen",
-                           v7=a.v7, three_range=tally(live.eng.shots), behind=float(np.median(lag)), worst=float(np.quantile(lag, 0.99)), shots=rows), f, indent=1)
+                           v7=a.v7, unconfirmed_release_times=candidates, marked_misses=missed, all_ranges=tally(live.eng.shots, True),
+                           three_range=tally(live.eng.shots), behind=float(np.median(lag)), worst=float(np.quantile(lag, 0.99)), shots=rows), f, indent=1)
 
 
 if __name__ == "__main__":

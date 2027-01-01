@@ -42,3 +42,19 @@ def test_can_wait_for_ever():
 def test_twos_are_not_called():
     assert not calls([0.5, 0.9, 0.9], dist=4.5)
     assert calls([0.5, 0.9, 0.9], dist=4.5, twos=True)["lock"]["call"] == "IN"
+
+
+def test_short_attempts_receive_a_first_read_and_lock():
+    for distance in (1.1, 5.8, 7.2):
+        c = calls([.55] * 12, dist=distance, twos=True)
+        assert c["release"]["call"] == c["lock"]["call"] == "IN"
+
+
+def test_late_frames_never_create_a_prediction(monkeypatch):
+    engine = Engine(twos=True)
+    engine.capture_at = 9.5
+    monkeypatch.setattr("swish.engine.time.perf_counter", lambda: 10.)
+    s = SimpleNamespace(calls={}, dist=4.)
+    for row in rows([.8, .9], start=.4):
+        engine._call(s, row)
+    assert s.late and not s.calls
