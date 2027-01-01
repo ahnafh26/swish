@@ -2,7 +2,6 @@
 
     python scripts/replay.py train        -> data/shots_train.pkl
 """
-import csv
 import os
 import pickle
 import sys
@@ -15,6 +14,7 @@ import numpy as np  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from cache_vision import every  # noqa: E402
 from swish.engine import THREE, Engine  # noqa: E402
 from swish.release import Release  # noqa: E402
 from swish.result import Result  # noqa: E402
@@ -58,7 +58,7 @@ def one(r):
 
 
 def cached(split):
-    rows = [r for r in csv.DictReader(open(ROOT / "clips/shots.csv", encoding="utf8")) if r["split"] == split]
+    rows = [r for r in every() if r["split"] == split]
     return [r for r in rows if (ROOT / "data/cache" / r["path"]).with_suffix(".pkl").exists()]
 
 

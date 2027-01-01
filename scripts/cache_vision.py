@@ -27,6 +27,13 @@ OUT = ROOT / "data/cache"
 THREE, BATCH = 5.9, 8
 
 
+def every():
+    """Rows of all clips, BARD's and the season's."""
+    for name in ("clips/shots.csv", "data/season.csv"):
+        if (ROOT / name).exists():
+            yield from csv.DictReader(open(ROOT / name, encoding="utf8"))
+
+
 def look(eyes, path):
     """Frames of one clip, detected in batches."""
     batch = []
@@ -76,22 +83,24 @@ if __name__ == "__main__":
     k, n = map(int, a.part.split("/"))
     cv2.setNumThreads(2)
     count, todo = {}, []
-    for r in csv.DictReader(open(ROOT / "clips/shots.csv", encoding="utf8")):
+    for r in every():
         if r["split"] in a.splits:
             count[r["game"]] = count.get(r["game"], 0) + 1
             todo.append((count[r["game"]], r["path"]))
     todo = [p for _, p in sorted(todo)][k::n]      # a few from every game first
     eyes, t0, frames_done, i = Eyes(joints=a.joints), time.time(), 0, 0
-    for p in todo:
-        src, out = ROOT / "clips/bard" / p, (OUT / p).with_suffix(".pkl")
-        while not src.exists() and (ROOT / "clips/bard").exists() and time.time() - t0 < 3600:
-            time.sleep(5)                          # still downloading
-        if out.exists() or not src.exists():
-            continue
-        try:
-            frames_done += cache(eyes, src, out)
-        except Exception as e:
-            print("failed", p, repr(e), flush=True)
-        i += 1
-        if i % 20 == 0:
-            print(i, "of", len(todo), round(time.time() - t0), "s,", round(frames_done / (time.time() - t0), 1), "frames/s", flush=True)
+    left = {p for p in todo if not (OUT / p).with_suffix(".pkl").exists()}
+    quiet = time.time()
+    while left and time.time() - quiet < 1200:      # still downloading: take what is there, in any order
+        here = [p for p in todo if p in left and (ROOT / "clips/bard" / p).exists()]
+        if not here:
+            time.sleep(10)
+        for p in here:
+            left.discard(p)
+            try:
+                frames_done += cache(eyes, ROOT / "clips/bard" / p, (OUT / p).with_suffix(".pkl"))
+            except Exception as e:
+                print("failed", p, repr(e), flush=True)
+            i, quiet = i + 1, time.time()
+            if i % 20 == 0:
+                print(i, "of", len(todo), round(time.time() - t0), "s,", round(frames_done / (time.time() - t0), 1), "frames/s", flush=True)
