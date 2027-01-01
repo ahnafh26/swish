@@ -76,3 +76,15 @@ def test_inverse_launch():
     start,v = launch(a)
     land = ph.crossing(start,v,np.full(2,ph.LIFT),h=1/60)
     np.testing.assert_allclose(land,[[-.12,-.04],[.1,.08]],atol=.001)
+
+
+def test_radial_edges(monkeypatch):
+    import numpy as np
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from v3_edges import edge
+    y,x = np.mgrid[:80,:80]
+    a = np.clip(127+120*(11-np.hypot(x-41.2,y-39.4)),0,255).astype("uint8")
+    rgb = np.repeat(a[:,:,None],3,2)
+    np.testing.assert_allclose(edge(rgb,[40,40],11),[1.2,-.6,11],atol=.2)
+    assert np.isnan(edge(np.zeros_like(rgb),[40,40],11)).all()
