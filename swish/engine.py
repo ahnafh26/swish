@@ -52,22 +52,24 @@ class Shot:
 
 
 class Engine:
-    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None, last=LAST, twos=False):
+    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None, last=LAST, twos=False, at_release=False):
         """bar: lock OUT below the first number and IN above the second.
-        last: seconds before the rim by which every shot is locked, None for never."""
+        last: seconds before the rim by which every shot is locked, None for never.
+        at_release: lock the first read, sure or not."""
         self.prior, self.model, self.sims = prior or Prior(), model, sims
-        self.bar, self.last, self.twos = bar, last, twos
+        self.bar, self.last, self.twos, self.at_release = bar, last, twos, at_release
         self.result = result
         self.spot = spot                 # sees the hands let go, needs joints
         self.shots, self.hints = [], []
         self.clear()
 
     @classmethod
-    def load(cls, sure="80", twos=False):
+    def load(cls, sure="80", twos=False, at_release=False):
         """The trained engine. sure: how strict to be with calls, see Model.bars.
         twos: call nearer shots too, which the model never learned."""
         m = Model.load()
-        return cls(model=m, bar=m.bars[sure], result=result.Result.load(), spot=Release.load(), twos=twos)
+        return cls(model=m, bar=m.bars[sure], result=result.Result.load(), spot=Release.load(), twos=twos,
+                   at_release=at_release)
 
     def clear(self):
         self.h = deque(maxlen=420)       # recent frames of this camera shot
@@ -600,9 +602,9 @@ class Engine:
         lo, hi = self.bar
         sure = row["p"] >= hi or row["p"] <= lo
         c = dict(call="IN" if row["p"] >= 0.5 else "OUT", p=row["p"], t=row["t"], after=row["flown"],
-                 left=row["left"], sure=sure)
+                 left=row["left"], sure=sure, at_release=self.at_release)
         s.calls.setdefault("release", c)
-        if sure or (self.last is not None and row["left"] <= self.last):
+        if sure or self.at_release or (self.last is not None and row["left"] <= self.last):
             s.calls.setdefault("lock", c)
 
     def _after(self, s, e):

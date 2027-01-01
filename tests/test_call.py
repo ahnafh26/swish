@@ -30,6 +30,11 @@ def test_every_shot_is_locked_before_the_rim():
     assert abs(c["lock"]["left"] - LAST) < 0.05
 
 
+def test_at_release_locks_the_first_read_for_good():
+    c = calls([0.45, 0.6, 0.95], at_release=True)
+    assert c["lock"] == c["release"] and c["lock"]["call"] == "OUT"
+
+
 def test_can_wait_for_ever():
     assert "lock" not in calls([0.55] * 12, last=None)
 

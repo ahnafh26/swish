@@ -92,26 +92,28 @@ def panel(img, shot):
     box(img, (x, y), (x + w, y + h), DARK)
     lock, last = shot.calls.get("lock"), shot.log[-1]
     a, b = x + 14, x + 204
+    p = lock["p"] if lock and lock.get("at_release") else last["p"]      # that call and its number both stay
     text(img, f"{shot.dist / 0.3048:.0f} FT SHOT", (a, y + 26), 0.55, GREY)
     if not shot.calls:
         text(img, "NOT A THREE", (a, y + 76), 0.9, GREY, 2)
         text(img, "no call", (a, y + 106), 0.5, GREY)
         return
     if lock:
-        text(img, f"LOCKED {max(lock['left'], 0):.1f}s EARLY", (b, y + 26), 0.45, GREY)
+        early = "CALLED AT RELEASE" if lock.get("at_release") else f"LOCKED {max(lock['left'], 0):.1f}s EARLY"
+        text(img, early, (b, y + 26), 0.45, GREY)
         text(img, lock["call"], (a, y + 100), 2.0, COLOR[lock["call"]], 4)
     else:
         lean = "IN" if last["p"] >= 0.5 else "OUT"
         text(img, "FIRST READ", (b, y + 26), 0.45, GREY)
         text(img, lean + "?", (a, y + 100), 2.0, _faded(COLOR[lean]), 2)
     if shot.seen_made is None:
-        text(img, f"{100 * last['p']:.0f}%", (b, y + 74), 1.0, WHITE, 2)
+        text(img, f"{100 * p:.0f}%", (b, y + 74), 1.0, WHITE, 2)
         text(img, "to go in" if last["t"] <= shot.arrival else "on the rim", (b, y + 100), 0.5, GREY)
     else:
         went = "IN" if shot.seen_made else "OUT"
         text(img, "IT WENT", (b, y + 62), 0.45, GREY)
         text(img, went, (b, y + 100), 1.1, COLOR[went], 2)
-    _bar(img, last["p"])
+    _bar(img, p)
 
 
 def draw(img, frame, shot, hint, pose, view, shown=None):
