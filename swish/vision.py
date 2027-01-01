@@ -186,7 +186,8 @@ def frames(path, start=0.0, end=None):
     """Yield (t, image) from a video file, leaving out repeated frames.
 
     NBA clips are often 30 fps footage doubled to 60. A doubled frame says the
-    ball stood still, which would ruin the speed estimate.
+    ball stood still, which would ruin the speed estimate. Real 60 fps footage
+    is thinned to 30, which is what everything here was tuned on.
     """
     v = cv2.VideoCapture(str(path))
     if not v.isOpened():
@@ -195,7 +196,7 @@ def frames(path, start=0.0, end=None):
     n = int(round(start * fps))
     if n:
         v.set(cv2.CAP_PROP_POS_FRAMES, n)
-    small, recent = None, []
+    small, recent, last = None, [], -1.0
     while end is None or n / fps < end:
         ok, img = v.read()
         if not ok:
@@ -205,7 +206,8 @@ def frames(path, start=0.0, end=None):
         same = d < 0.05 or (fps > 45 and recent and d < 0.35 * max(recent))
         recent = (recent + [d])[-3:]
         small = s
-        if not same:
+        if not same and n / fps - last > 0.025:
+            last = n / fps
             yield n / fps, img
         n += 1
     v.release()
