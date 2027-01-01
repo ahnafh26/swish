@@ -170,3 +170,23 @@ scripts/v3_displacement.py retained 14/15 using detected ball rise and excluded
 all three off-target crops. This small exploratory check needs independent validation.
 On the 2,127 of 2,753 retained shots, the existing balanced 60 fps model scored
 49.9% versus 62.1% always OUT, AUC .529. No retraining or live changes.
+
+## Matched timing sweep
+
+Run scripts/v3_windows.py, scripts/v3_sweep.py and scripts/v3_sweep_report.py in sequence.
+2,127 filtered season threes from 85 games, same five game folds for every retrain.
+Each input spans 17 consecutive 60 fps frames from a fixed 320 px square reduced to 80 px.
+Shifted zero is a sensitivity check two frames after the old cutoff, based on 15 visible gaps.
+It is not a per-shot annotation. Each row is a separate model trained once.
+
+| End relative to original | Adjusted accuracy | IN calls | Make recall | AUC |
+|---|---:|---:|---:|---:|
+| Original | 60.4% | 99 | 4.0% | .495 |
+| +33 ms | 59.3% | 228 | 10.5% | .494 |
+| +83 ms | 60.0% | 164 | 7.4% | .502 |
+| +133 ms | 59.7% | 287 | 14.6% | .492 |
+| +183 ms | 58.8% | 267 | 12.3% | .484 |
+
+Always OUT got 62.1%. All five paired 95% game bootstrap intervals for accuracy
+minus baseline were below zero. These intervals condition on fitted predictions.
+No live model update. The third blind set remains reserved.
