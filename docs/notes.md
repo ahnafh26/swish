@@ -190,3 +190,24 @@ It is not a per-shot annotation. Each row is a separate model trained once.
 Always OUT got 62.1%. All five paired 95% game bootstrap intervals for accuracy
 minus baseline were below zero. These intervals condition on fitted predictions.
 No live model update. The third blind set remains reserved.
+
+## Release physics experiment
+
+Run scripts/v3_physics.py then scripts/v3_sensitivity.py. On 3,198 development
+shots from 60 games, release-only MViT embeddings predict distance, bearing,
+launch angle and rim crossing offsets. Height is fixed at 2.65 m and spin uses
+the default lift. Inverse flight determines equivalent velocities. These are
+reconstructed targets, not sensor measurements. Training excludes 62 implausible
+fits. Outer predictions retain all shots. Four inner game folds supply residuals
+for 96 simulations per shot and calibration within each outer training set.
+
+Raw simulation called IN twice, calibrated simulation zero times. Both got
+58.97% right, tying always OUT. Calibrated AUC was .491. On 3,136 usable fits,
+mean absolute errors were 0.30 m/s for speed, 3.28 degrees for angle, 17.7 cm
+long/short and 7.0 cm sideways.
+
+Offline diagnostic only, one deterministic trajectory per shot without residual
+sampling or calibration. Accuracy was 42.6% with release estimates, 43.5% with
+later angle substituted, 50.0% with later lateral offset, 60.9% with later depth,
+63.7% with both offsets, and 64.3% with all later estimates. This checks the
+simulator against noisy fitted targets. No future inputs went into release scoring.
