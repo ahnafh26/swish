@@ -74,3 +74,9 @@ def test_range_report_counts_unlocked_attempts_separately():
     assert summary["mid-range"]["tracked"] == 1
     assert summary["mid-range"]["calls"] == 0
     assert summary["three-range"]["calls"] == 1
+
+
+def test_nearer_shots_can_have_their_own_model():
+    near = (None, (0.4, 0.6))
+    assert calls([.65], dist=4., twos=True, near=near)["lock"]["sure"]
+    assert "lock" not in calls([.65], dist=7.5, twos=True, near=near)

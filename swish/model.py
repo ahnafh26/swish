@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 FILE = Path(__file__).resolve().parent.parent / "models" / "call.npz"
+TWOS = FILE.with_name("call_twos.npz")      # the same for shots from inside three range
 
 
 def features(r):

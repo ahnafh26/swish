@@ -20,7 +20,7 @@ from train_call import DEV, ROOT, Nets, auc, bars, fit, run, table
 from swish import model as M
 from swish.engine import Engine, Shot
 
-OUT = ROOT / "models/call_twos.npz"
+OUT = M.TWOS
 FOLDS = 10
 
 
@@ -76,7 +76,7 @@ if __name__ == "__main__":
     tell("model of threes", shots, i, was, old.bars["80"], y)
     games = np.unique(g)
     np.random.default_rng(0).shuffle(games)
-    best, pool = {}, ProcessPoolExecutor(6)
+    best, pool = {}, ProcessPoolExecutor(4)
     for name, steps, anchor in (("held on tightly", 300, 0.1), ("held on", 400, 0.02), ("held on loosely", 600, 0.004)):
         p = np.zeros(len(X), "f4")
         test = [np.isin(g[i], games[k::FOLDS]) for k in range(FOLDS)]

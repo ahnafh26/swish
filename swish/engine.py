@@ -12,7 +12,7 @@ import numpy as np
 from . import camera as cam
 from . import physics as ph
 from . import result
-from .model import Model
+from .model import TWOS, Model
 from .predict import Prior, ShotFit
 from .release import Release
 from .vision import BALL, HOOP, PLAYER, Frame
@@ -60,15 +60,16 @@ class Shot:
 
 
 class Engine:
-    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None, last=LAST, twos=False, at_release=False, selective=False):
-        """bar: lock OUT below the first number and IN above the second.
+    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None, last=LAST, twos=False, at_release=False, selective=False, near=None):
+        """near: (model, bar) for shots from inside three range, the same as for threes if left out.
+        bar: lock OUT below the first number and IN above the second.
         last: seconds before the rim by which every shot is locked, None for never.
         at_release: lock the first read, sure or not."""
         self.prior, self.model, self.sims = prior or Prior(), model, sims
         self.bar, self.last, self.twos, self.at_release = bar, last, twos, at_release
         if selective and (twos or at_release):
             raise ValueError("selective mode requires in-flight threes")
-        self.selective = selective
+        self.selective, self.near = selective, near
         self.capture_at = None
         self.result = result
         self.spot = spot                 # sees the hands let go, needs joints
@@ -81,7 +82,8 @@ class Engine:
         """The trained engine. sure: how strict to be with calls, see Model.bars.
         twos: call nearer shots too, which the model never learned."""
         m = Model.load()
-        return cls(model=m, bar=m.bars[sure], result=result.Result.load(), spot=Release.load(), twos=twos,
+        n = Model.load(TWOS) if twos and TWOS.exists() else None
+        return cls(model=m, bar=m.bars[sure], near=n and (n, n.bars[sure]), result=result.Result.load(), spot=Release.load(), twos=twos,
                    at_release=at_release, selective=selective)
 
     def clear(self):
@@ -630,16 +632,21 @@ class Engine:
         s.arrival = s.release + _rim_time(s.fit.x)
         row = row_of(s.fit, s.side, s.dist, e["t"] - s.release, len(es), self.sims, s.track)
         row["t"], p = e["t"], row["sim"]
-        row["p"] = float(self.model(row)) if self.model else p
+        model = self._judge(s)[0]
+        row["p"] = float(model(row)) if model else p
         s.log.append(row)
         self._call(s, row)
+
+    def _judge(self, s):
+        """The model and the bars for a shot from there."""
+        return self.near if self.near and s.dist < THREE else (self.model, self.bar)
 
     def _call(self, s, row):
         """IN or OUT on every reading. The first is kept as the release call, and the
         call is locked for good once it is sure or the ball is nearly there."""
         if s.dist < (CLOSE if self.twos else THREE):
             return
-        lo, hi = self.bar
+        lo, hi = self._judge(s)[1]
         sure = row["p"] >= hi or row["p"] <= lo
         if self.selective:
             s.selective = True
