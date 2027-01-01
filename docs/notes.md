@@ -280,3 +280,26 @@ an available row by each cutoff are omitted.
 Lock timing is inherited from production. History lost three correct calls at
 each early cutoff and gained one at lock with worse Brier score (.200 vs .197).
 Keep production unchanged. Third blind draw untouched.
+
+## Paired tracking supervision
+
+scripts/v3_pair.py verified 19,360 cached SportVU arcs from 631 games against the
+source archive. Zero overlap with 145 broadcast development games. Run
+scripts/v3_arc_prefix.py for the raw 25 Hz test. On 19,239 sequences with at
+least 21 points, game-held-out accuracy at 0/80/200/400/600/800 ms from the
+first sample was 63.45/63.28/63.83/66.27/69.82/74.50%. Always OUT got 63.54%.
+The first sample is not the instant of release. These are selected tracked arcs.
+
+For the newer data, save the [Game Pulse ZIP](https://downloads.neilball.org/NBA-2025-26-Available-Tracking.zip)
+as data/tracked/pulse.zip. See [archive description](https://www.neilball.org/p/nba-released-player-tracking-data-for-2025-26-season).
+Run scripts/v3_pulse.py, scripts/v3_match.py, scripts/v3_paired_student.py.
+50 games overlapped. Of 1,557 development clips, 804 had a unique rising arc
+within 2 seconds and 5 feet of the event. Shifting clocks by +20 seconds yielded
+16 candidates, a negative control rather than a measured false match rate.
+These are event-level pairs, not frame-synchronized ground truth.
+
+Five game folds and four inner folds. Targets were quadratic-fit velocities
+at the first sample above 9 feet and peak observed height over five samples
+spaced 200 ms apart. Release video alone at inference. The paired student got
+502/804 (62.4%), 42 IN calls, AUC .484. Direct video and always OUT both got
+514/804 (63.9%). No change to live predictions. No reserved games scored.

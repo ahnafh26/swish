@@ -113,3 +113,16 @@ def test_flight_history_does_not_round_up(monkeypatch):
     shot = {"rows":[{"flown":.133},{"flown":.20000000001},{"flown":.233}]}
     assert prefix(shot,.1) == []
     assert prefix(shot,.2) == shot["rows"][:2]
+
+
+def test_pulse_pair_requires_clock_location_and_unique_rise(monkeypatch):
+    import numpy as np
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from v3_match import match
+    t = np.arange(6)*.2
+    a = np.column_stack([np.ones(6),300-t,t,17+20*t,2-t,[7,10,13,15,16,15]])
+    assert match(a,1,300,-2,22)
+    assert match(a,1,310,-2,22) is None
+    assert match(a,1,300,12,22) is None
+    assert match(np.vstack([a,a]),1,300,-2,22) is None
