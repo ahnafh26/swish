@@ -13,7 +13,7 @@ def crossing(t, gap, threshold=.16):
     return None
 
 
-def estimate(z):
+def observations(z):
     ts, b, kp, box = (z[k] for k in ("t","ball","kp","box"))
     bf, pf = z["ball_frame"], z["frame"]
     old = float(z["release"])
@@ -31,20 +31,45 @@ def estimate(z):
             d = np.linalg.norm(wrists[:,:,:2]-xy,axis=2)/(box[p,3]-box[p,1])[:,None]
             times.append(ts[i])
             gaps.append(d[valid].min())
-    return crossing(times,gaps)
+    return times, gaps
+
+
+def estimate(z):
+    return crossing(*observations(z))
+
+
+def corrected(x, delta, games):
+    from sklearn.ensemble import ExtraTreesRegressor
+    from v2_data import folds
+    f = folds(games)
+    out = np.zeros_like(delta)
+    for k in range(5):
+        m = ExtraTreesRegressor(n_estimators=150, min_samples_leaf=8, random_state=42)
+        m.fit(x[f!=k], np.clip(delta[f!=k], -.1, .1))
+        out[f==k] = m.predict(x[f==k])
+    return delta - np.round(out*30)/30
 
 
 if __name__ == "__main__":
-    errors = []
+    errors, features, games = [], [], []
     with open(ROOT/"data/shots_season.pkl","rb") as f:
         for r in pickle.load(f):
             if r.get("release") is None or not file(r,"track").exists():
                 continue
             with np.load(file(r,"track")) as z:
-                old, new = float(z["release"]), estimate(z)
+                old = float(z["release"])
+                times, gaps = observations(z)
+                new = crossing(times,gaps)
+                v = np.full(11,-1.)
+                for t,d in zip(times,gaps):
+                    v[5+round((t-old)*30)] = min(d,1)
+                features.append(v)
+                games.append(r["game"])
             errors.append([old-r["release"], (old if new is None else new)-r["release"],new is not None])
     e = np.array(errors)
     print("pairs, crossings",len(e),e[:,2].sum())
-    for d in e[:,:2].T:
+    learned = corrected(np.array(features), e[:,0], games)
+    for d in (e[:,0],e[:,1],learned):
         print("median abs ms, within 33.4ms, within 100ms",np.median(abs(d))*1000,
               np.mean(abs(d)<=.0334),np.mean(abs(d)<=.1001))
+
