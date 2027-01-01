@@ -55,3 +55,15 @@ def test_displacement_ignores_future(monkeypatch):
     assert displacement(z) == 20
     z["ball"][1,4] = 0
     assert np.isnan(displacement(z))
+
+
+def test_window_cutoffs(monkeypatch):
+    import numpy as np
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from v3_windows import window
+    x = np.arange(-16,12)[None,:]
+    for name,end in zip(["original","shift0","shift50","shift100","shift150"],[0,2,5,8,11]):
+        assert np.array_equal(window(x,name)[0],np.arange(end-16,end+1))
+    with pytest.raises(ValueError):
+        window(x[:,:-1],"original")
