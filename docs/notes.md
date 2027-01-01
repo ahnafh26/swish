@@ -255,3 +255,28 @@ It cannot directly observe velocity. These results do not bound all video models
 Both release models called every real attempt OUT (57.82%). At 400 ms
 standard training scored 72.1% on simulations (70.3% always OUT), 56.89% on
 TV. Jitter training scored 57.56% on TV. No live changes or blind evaluation.
+
+## Motion fusion and sequential forecasts
+
+scripts/v3_joint.py pretrains track encoders on 24,000 synthetic shots, then
+fine-tunes the encoder and a projection of frozen release video features together.
+Five game folds, three seeds, 1,944 complete broadcast tracks. At estimated release
+motion alone and joint training both scored 54.1%, joint without pretraining 54.4%,
+physics alone 57.8% (zero IN calls), always OUT 57.8%. At 400 ms joint reached
+55.0%. Offline selection uses complete tracks. These are development results.
+
+scripts/v3_history.py compares the latest flight estimate with up to five estimates,
+using only rows at or before each cutoff. At 600 ms game-fold accuracy rose from
+63.1% to 64.2%. scripts/v3_shadow.py checks the production predictor against the
+history candidate on separate previously evaluated season clips. Shots without
+an available row by each cutoff are omitted.
+
+| Time | Current | History | Mean of probabilities |
+|---|---:|---:|---:|
+| 600 ms | 342/515 | 339/515 | 338/515 |
+| 800 ms | 361/522 | 358/522 | 359/522 |
+| Existing lock decision | 365/523 | 366/523 | 355/523 |
+
+Lock timing is inherited from production. History lost three correct calls at
+each early cutoff and gained one at lock with worse Brier score (.200 vs .197).
+Keep production unchanged. Third blind draw untouched.
