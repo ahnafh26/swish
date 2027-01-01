@@ -145,24 +145,37 @@ The label sets for the detector and the court model have to be downloaded separa
 
 No game footage is stored in this repository.
 
-## V7 watch mode
+## Live watch mode
 
 On Windows, open a game on the primary display and double-click Watch-Swish.cmd.
 Select just the video and press Enter. Keep the Swish window outside the video.
 Press Q in Swish to finish and write out/watch-YYYYMMDD-HHMMSS.json.
-For a second monitor use python live.py --v7 --monitor 2 --log out/game.json.
-For a replay use python live.py --v7 --video game.mp4 --log out/replay.json.
+For a second monitor use python live.py --monitor 2 --log out/game.json.
+For a replay use python live.py --video game.mp4 --log out/replay.json.
 Use a readable sideline broadcast at 720p or higher. Protected players may show black.
 
-V7 uses the existing three-point model. It waits for two fresh observations within
+The launcher now attempts every confirmed track, including shorter shots.
+First reads can change until locked. Press M to flag a missed detection for review.
+Manual flags and unmatched release hints are recorded separately because neither
+is a verified attempt. The HUD counts detections, first reads, locks and lost tracks.
+The model was trained on threes. All other ranges are experimental.
+
+Run python scripts/coverage_live.py on the existing cached observations.
+Across 1,121 labeled three-point attempts there were 995 first reads (606 right),
+957 locks (686 right), 38 first-only attempts and 126 with no read. This measures
+the earlier cached detector and excludes live processing lag. It does not validate
+the new range limits or estimate performance on twos.
+
+### Optional selective mode
+
+Add --v7 to enable selective three-point calls. V7 uses the existing three-point model. It waits for two fresh observations within
 100 ms, both at least 0.70 for IN or both at most 0.20 for OUT. It passes below
 150 ms estimated flight remaining or when processing leaves less than 50 ms.
 The estimate excludes display latency and can be wrong. The locked probability
 stays fixed. Auto agreement counts matches with the net reader, which can make
 errors. Check against independently labeled attempts before reporting accuracy.
 Range tags are distance estimates. They cannot identify free throws, dunks or
-the exact three-point line. For experimental shorter calls use live.py --twos
-separately. Those scores come from a model trained on threes.
+the exact three-point line.
 
 Run python scripts/v7.py with the local blind and season caches. On 995 eligible
 shots V7 locked 379 (38.1%), correct on 330 (87.1%). IN was 69/88 and OUT was
