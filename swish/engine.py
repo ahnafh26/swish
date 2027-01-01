@@ -512,9 +512,12 @@ class Engine:
         s.hint, self.hint = self.hint, None
         s.entries = [g for g in list(self.h)[k0:] if g["ball"] is not None and g["q"] is not None]
         s.body = self._body(run[0], box)
+        try:
+            self._refit(s, e)
+        except np.linalg.LinAlgError:       # no arc fits it
+            return False
         self.live = s
         self.shots.append(s)
-        self._refit(s, e)
         return True
 
     # ---- in flight -------------------------------------------------------
@@ -533,7 +536,10 @@ class Engine:
             e["ball"] = self._on_path(s, e)
             if e["ball"] is not None:
                 s.entries.append(e)
-                self._refit(s, e)
+                try:
+                    self._refit(s, e)
+                except np.linalg.LinAlgError:
+                    s.over = s.lost = True
             else:
                 s.log.append({**s.log[-1], "t": e["t"], "stale": True})
                 self._call(s, {**s.log[-1], "left": s.arrival - e["t"], "flown": t})
