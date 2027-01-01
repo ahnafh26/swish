@@ -47,6 +47,15 @@ def main():
             keep.append(r)
         if i % 1000 == 0:
             print("decoded", i, flush=True)
+    evaluate(keep, x, "dense")
+
+
+def evaluate(keep, x, tag, build=model, epochs=4, lr=.001, features=False):
+    def inputs(q):
+        batch = torch.from_numpy(x[q]).cuda().float()
+        return batch if features else batch[:, None]/127.5-1
+
+    torch.manual_seed(42)
     games = np.array([r["game"] for r in keep])
     y = np.array([r["make"] for r in keep], dtype=np.float32)
     f = folds(games)
@@ -56,16 +65,16 @@ def main():
     for k in range(5):
         train, test = np.flatnonzero(f != k), np.flatnonzero(f == k)
         assert not set(games[train]).intersection(games[test])
-        net = model()
-        opt = torch.optim.AdamW(net.parameters(), lr=.001)
+        net = build()
+        opt = torch.optim.AdamW(net.parameters(), lr=lr)
         prior = y[train].mean()
         weight = torch.tensor((1-prior)/prior, device="cuda", dtype=torch.float32)
         loss = nn.BCEWithLogitsLoss(pos_weight=weight)
-        for epoch in range(4):
+        for epoch in range(epochs):
             rng.shuffle(train)
             for i in range(0, len(train), 12):
                 q = train[i:i+12]
-                batch = torch.from_numpy(x[q]).cuda().float()[:, None]/127.5-1
+                batch = inputs(q)
                 opt.zero_grad(set_to_none=True)
                 with torch.autocast("cuda"):
                     err = loss(net(batch).flatten(), torch.from_numpy(y[q]).cuda())
@@ -75,19 +84,21 @@ def main():
         with torch.no_grad():
             for i in range(0, len(test), 12):
                 q = test[i:i+12]
-                batch = torch.from_numpy(x[q]).cuda().float()[:, None]/127.5-1
+                batch = inputs(q)
                 pred[q] = net(batch).flatten().cpu().numpy()
         print("finished fold", k, flush=True)
         # Undo training class weighting for the natural-prior estimate.
         balanced[test] = pred[test]
         pred[test] -= np.log(weight.item())
-    print("skipped", len(rs)-len(keep), "peak MiB", torch.cuda.max_memory_allocated()/2**20)
+    print(tag, "peak MiB", torch.cuda.max_memory_allocated()/2**20)
     for name, logits in (("balanced", balanced), ("natural", pred)):
         print(name, json.dumps(metrics(y, torch.tensor(logits).sigmoid().numpy()), indent=2))
-    np.savez("data/v3_dense.npz", clip=[r["path"] for r in keep], fold=f,
+    np.savez(f"data/v3_{tag}.npz", clip=[r["path"] for r in keep], fold=f,
              made=y, balanced_logits=balanced, adjusted_logits=pred)
 
 
 if __name__ == "__main__":
     main()
+
+
 
