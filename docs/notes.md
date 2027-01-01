@@ -365,3 +365,27 @@ including 3 of 15 IN calls. V4 got 1,722 and always OUT got 1,725. The 826
 highest confidence calls were all OUT (526 correct). The per-shot gate at
 quality >= .7 and confidence >= .8 passed just one prediction through. This
 does not support a selective accuracy claim. The blind draw remains unused.
+
+## V6 measurement experiments
+
+Run scripts/v6_precision.py and scripts/v6_pixels.py. On 10,000 synthetic shots,
+changing speed alone with Gaussian noise of 0.05 m/s standard deviation gave
+81.09% agreement with the clean simulator. At 0.075 m/s it gave 73.94%.
+Elevation alone at 2 degrees gave 80.78%, azimuth alone at 1 degree 80.05%.
+The optimistic linearized pixel test knows launch position, direction, lift
+and camera. With 0.25 px noise it got 83.94% at 50 ms, with 0.5 px 73.96%.
+One instantaneous center cannot identify velocity. These are not NBA results.
+
+scripts/v6_camera.py carries a prior across earlier same-game, same-side possessions,
+refitting pose on the last observation. Median line-fit residual over 202 eligible
+clips went from 1.189 to 1.198 px. No production change. scripts/v6_replay.py
+aligns two manually anchored angles of one long two by fractional flight time.
+No calibration, triangulation or training labels are claimed from this pilot.
+
+Run scripts/v6_inverse.py then scripts/v6.py after V5. A five-frame renderer
+fits disk location, radius, projected velocity, exposure and a rotating stripe.
+Stripe rotation is not validated backspin. On 512 synthetic holdouts horizontal
+and vertical motion MAE fell from 1.05/1.04 to 0.41/0.56 px per frame.
+Local ensemble and predictions are under data/v6. On the same 2,753 development
+shots the nested V6 model got 1,716 right (62.33%), same decisions as V5,
+15 IN calls with 3 correct. No blind evaluation or live replacement.
