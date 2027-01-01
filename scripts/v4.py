@@ -49,7 +49,7 @@ def base(model,d,b):
     return np.column_stack([*out,models["teacher"].predict(clean(x))])
 
 
-def stack(d,a):
+def stack(d,a,details=False):
     g = d["game"][a]
     inner = folds(g,4,seed=77)
     z = np.empty((len(a),len(NAMES)))
@@ -60,7 +60,8 @@ def stack(d,a):
         z[inner==j] = base(fit_base(d,tr),d,te)
     meta = make_pipeline(StandardScaler(),LogisticRegression(C=.005))
     meta.fit(z,d["y"][a])
-    return fit_base(d,a),meta
+    result = fit_base(d,a),meta
+    return (result,z) if details else result
 
 
 def predict(model,d,b):
@@ -79,10 +80,17 @@ def main():
     p = np.zeros(len(y))
     threshold = np.zeros(len(y))
     timing = []
+    variants = {name:np.zeros(len(y)) for name in NAMES}
     for k in range(5):
         a,b = np.flatnonzero(f!=k),np.flatnonzero(f==k)
         assert not set(d["game"][a]).intersection(d["game"][b])
-        model = stack(d,a)
+        model,z = stack(d,a,details=True)
+        test = base(model[0],d,b)
+        from sklearn.base import clone
+        for j,name in enumerate(NAMES):
+            keep = np.arange(len(NAMES))!=j
+            reduced = clone(model[1]).fit(z[:,keep],y[a])
+            variants[name][b] = reduced.predict_proba(test[:,keep])[:,1]
         p[b] = predict(model,d,b)
         threshold[b] = y[a].mean()
         for i in b[:30]:
@@ -95,6 +103,8 @@ def main():
         call = p>=cut
         print(name,"correct",sum(call==y),"IN",call.sum(),"hits",y[call].sum())
     print(metrics(y,p))
+    for name,q in variants.items():
+        print("without",name,int(((q>=.5)==y).sum()),round(metrics(y,q)["auc"],4))
     np.savez(OUT/"oof.npz",clip=d["clip"],game=d["game"],y=y,p=p,cut=threshold,fold=f)
     with open(OUT/"model.pkl","wb") as stream:
         pickle.dump(stack(d,np.arange(len(y))),stream)
@@ -103,4 +113,5 @@ def main():
 if __name__=="__main__":
     with threadpool_limits(limits=3):
         main()
+
 
