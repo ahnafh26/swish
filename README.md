@@ -27,6 +27,9 @@ do not let their picture be read, then live.py says the picture is black.
 `--sure 70`, `80` (normal) or `90` sets how sure it has to be to lock early. No call uses a frame that comes
 after it, `tests/test_engine.py` checks this.
 
+`--at-release` locks the first read instead and never changes it. That is the fastest call, and a guess: 281 of
+472 (60%) in the blind test, against 61% for always saying OUT. It said IN on 18 of the 472, and 5 of those went in.
+
 ## Results
 
 Blind test: all 520 clean threes from eight games, drawn at random before any of their footage was downloaded.
