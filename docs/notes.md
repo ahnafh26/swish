@@ -85,3 +85,36 @@ for anything before. 26,187 pictures, 3.6% skipped, 75 ms behind the picture (me
 36 threes followed, none lost. The result could be read on 32: the locked call was right on 23 (72%). Highlights
 show mostly makes, 23 of these 32, so always saying IN would have been right just as often. This is a test of speed and
 of running unattended, the blind test is the one for accuracy.
+
+## Calling it at the release, second attempt
+
+The plan: five ideas to get from 60% to 80% at the moment the ball leaves the hand. 5,976 threes from 145 games,
+2,725 of them new (Celtics season 2025-26 and Knicks playoffs 2026, 720p, 60 fps, results from the official shot
+records). Every game scored by a model that never saw it. Ranking score: 0.5 is a coin flip, error about 0.008.
+80% right would need about 0.87. Always saying OUT is right on 60.7%.
+
+| what it sees, up to the release | ranking score | right |
+|---|---|---|
+| distance of the shot only | 0.533 | 60.7% |
+| hands, body, wide picture: ready-made video network | 0.516, 0.516, 0.519 | 60.7% |
+| the same with a video transformer (MViT v2) | 0.493, 0.506, 0.508 | 60.7% |
+| network trained on these shots | 0.525 | 56.3% |
+| ... with a teacher that saw the whole flight | 0.523 | 57.5% |
+| 157 measurements of the shooter's form | 0.509 | 60.7% |
+| the form against the shooter's own usual form | 0.491 | 62.1%, always OUT there 62.1% |
+| **everything together** | **0.536** | **60.7%** |
+| everything together, 0.1 s after the release | 0.522 | 60.7% |
+
+One shooter at a time, form only, error about 0.03: Derrick White 0.534 (446 threes), Payton Pritchard 0.543 (391),
+Sam Hauser 0.490 (350), Jaylen Brown 0.556 (274), Anfernee Simons 0.453 (228).
+
+Is the test able to find anything? Yes. From the same pictures it can tell the distance (correlation 0.65) and the
+arc of the shot (0.40, and 0.28 once the spot, camera and arena are taken out). What decides a three it can hardly
+tell: long or short 0.055, left or right 0.021, error about 0.018.
+
+More clips: a quarter of the games gave 0.505, half 0.515, all 0.523. That is a small rise, within two errors, and each
+doubling adds about 0.01 at best. At that pace 100,000 clips would end near 0.56, far from what 80% needs.
+
+Limits of this test: the release was found by a program (93% within 0.1 s on shots with a known time), about 15% of
+the new clips were skipped, and of 12 new ones checked by eye one showed a defender instead of the shooter.
+The transformer was used as it came, not trained on shots.
