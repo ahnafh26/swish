@@ -93,6 +93,10 @@ def panel(img, shot):
     lock, last = shot.calls.get("lock"), shot.log[-1]
     a, b = x + 14, x + 204
     text(img, f"{shot.dist / 0.3048:.0f} FT SHOT", (a, y + 26), 0.55, GREY)
+    if not shot.calls:
+        text(img, "NOT A THREE", (a, y + 76), 0.9, GREY, 2)
+        text(img, "no call", (a, y + 106), 0.5, GREY)
+        return
     if lock:
         text(img, f"LOCKED {max(lock['left'], 0):.1f}s EARLY", (b, y + 26), 0.45, GREY)
         text(img, lock["call"], (a, y + 100), 2.0, COLOR[lock["call"]], 4)

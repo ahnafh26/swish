@@ -19,6 +19,7 @@ from .vision import BALL, HOOP, PLAYER, Frame
 RIM = np.array([0.0, 0.0, ph.RIM_Z])
 FAR = 0.13      # seconds of free flight wanted before believing a release
 NEAR = 0.06     # the same when the hands were seen letting go
+THREE = 5.9     # metres, feet nearer than this are not taken for a three
 LAST = 0.3      # seconds before the rim when a shot is locked whatever the chance
 
 LINE = -0.734, -0.474    # log odds of a three at 7.5 m, and per metre further out
@@ -583,6 +584,8 @@ class Engine:
     def _call(self, s, row):
         """IN or OUT on every reading. The first is kept as the release call, and the
         call is locked for good once it is sure or the ball is nearly there."""
+        if s.dist < THREE:          # the model only knows threes
+            return
         lo, hi = self.bar
         sure = row["p"] >= hi or row["p"] <= lo
         c = dict(call="IN" if row["p"] >= 0.5 else "OUT", p=row["p"], t=row["t"], after=row["flown"],

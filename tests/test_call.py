@@ -7,8 +7,8 @@ def rows(ps, start=1.2, step=0.1):
     return [dict(p=p, t=k * step, flown=k * step, left=start - k * step) for k, p in enumerate(ps)]
 
 
-def calls(ps, **kw):
-    e, s = Engine(bar=(0.2, 0.8), **kw), SimpleNamespace(calls={})
+def calls(ps, dist=7.5, **kw):
+    e, s = Engine(bar=(0.2, 0.8), **kw), SimpleNamespace(calls={}, dist=dist)
     for r in rows(ps):
         e._call(s, r)
     return s.calls
@@ -32,3 +32,7 @@ def test_every_shot_is_locked_before_the_rim():
 
 def test_can_wait_for_ever():
     assert "lock" not in calls([0.55] * 12, last=None)
+
+
+def test_twos_are_not_called():
+    assert not calls([0.5, 0.9, 0.9], dist=4.5)

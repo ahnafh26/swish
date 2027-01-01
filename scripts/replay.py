@@ -15,11 +15,9 @@ import numpy as np  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from swish.engine import Engine  # noqa: E402
+from swish.engine import THREE, Engine  # noqa: E402
 from swish.release import Release  # noqa: E402
 from swish.result import Result  # noqa: E402
-
-THREE = 5.9     # metres; feet closer than this are not the labelled three
 
 
 def e_view(s):
