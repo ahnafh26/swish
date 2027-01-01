@@ -1,0 +1,122 @@
+[
+ {
+  "name": "always say OUT",
+  "right": 289,
+  "called": 472,
+  "shots": 472
+ },
+ {
+  "name": "first read, IN or OUT",
+  "right": 281,
+  "called": 472,
+  "shots": 472
+ },
+ {
+  "name": "IN or OUT 0.1s after release",
+  "right": 284,
+  "called": 472,
+  "shots": 472
+ },
+ {
+  "name": "IN or OUT 0.2s after release",
+  "right": 280,
+  "called": 472,
+  "shots": 472
+ },
+ {
+  "name": "IN or OUT 0.4s after release",
+  "right": 294,
+  "called": 472,
+  "shots": 472
+ },
+ {
+  "name": "IN or OUT 0.6s after release",
+  "right": 313,
+  "called": 472,
+  "shots": 472
+ },
+ {
+  "name": "locked call, level 70",
+  "right": 344,
+  "called": 472,
+  "shots": 472
+ },
+ {
+  "name": "   of those, IN",
+  "right": 108,
+  "called": 161,
+  "shots": 472
+ },
+ {
+  "name": "   of those, OUT",
+  "right": 236,
+  "called": 311,
+  "shots": 472
+ },
+ {
+  "name": "   only the sure ones, level 70",
+  "right": 225,
+  "called": 295,
+  "shots": 472
+ },
+ {
+  "name": "locked call, level 80",
+  "right": 348,
+  "called": 472,
+  "shots": 472
+ },
+ {
+  "name": "   of those, IN",
+  "right": 128,
+  "called": 197,
+  "shots": 472
+ },
+ {
+  "name": "   of those, OUT",
+  "right": 220,
+  "called": 275,
+  "shots": 472
+ },
+ {
+  "name": "   only the sure ones, level 80",
+  "right": 155,
+  "called": 186,
+  "shots": 472
+ },
+ {
+  "name": "locked call, level 90",
+  "right": 354,
+  "called": 472,
+  "shots": 472
+ },
+ {
+  "name": "   of those, IN",
+  "right": 142,
+  "called": 219,
+  "shots": 472
+ },
+ {
+  "name": "   of those, OUT",
+  "right": 212,
+  "called": 253,
+  "shots": 472
+ },
+ {
+  "name": "   only the sure ones, level 90",
+  "right": 89,
+  "called": 97,
+  "shots": 472
+ },
+ {
+  "name": "IN or OUT at the rim",
+  "right": 359,
+  "called": 472,
+  "shots": 472
+ },
+ {
+  "name": "result read from the video afterwards",
+  "right": 352,
+  "called": 369,
+  "shots": 472
+ }
+]
