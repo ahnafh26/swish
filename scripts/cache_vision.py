@@ -19,6 +19,7 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import cv2  # noqa: E402
+import numpy as np  # noqa: E402
 
 from swish.engine import Engine  # noqa: E402
 from swish.result import Result  # noqa: E402
@@ -29,8 +30,8 @@ THREE, BATCH = 5.9, 8
 
 
 def every():
-    """Rows of all clips, BARD's and the season's."""
-    for name in ("clips/shots.csv", "data/season.csv"):
+    """Rows of all clips, BARD's, the season's and the twos."""
+    for name in ("clips/shots.csv", "data/season.csv", "data/twos.csv"):
         if (ROOT / name).exists():
             yield from csv.DictReader(open(ROOT / name, encoding="utf8"))
 
@@ -57,15 +58,17 @@ def done(eyes, batch):
         yield eyes.look(img, t, boxes)
 
 
-def cache(eyes, path, out):
+def cache(eyes, path, out, metres=None):
+    """metres: from where a two was really taken, so no other shot ends the clip."""
     eyes.reset()
-    eng, rec = Engine(result=Result.load(), sims=20), []
+    eng, rec = Engine(result=Result.load(), sims=20, twos=metres is not None), []
+    it = (lambda s: s.dist > THREE) if metres is None else (lambda s: abs(s.dist - metres) < 1.5)
     with closing(look(eyes, path)) as fs:
         for f in fs:
             rec.append(f)
             eng.feed(f)
             s = eng.shots[-1] if eng.shots else None
-            if s and s.dist > THREE and s.seen_made is not None and f.t > s.arrival + 1.5:
+            if s and it(s) and s.seen_made is not None and f.t > s.arrival + 1.5:
                 break
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp")
@@ -84,11 +87,13 @@ if __name__ == "__main__":
     a = a.parse_args()
     k, n = map(int, a.part.split("/"))
     cv2.setNumThreads(2)
-    count, todo = {}, []
+    count, todo, far = {}, [], {}
     for r in every():
         if r["split"] in a.splits:
             count[r["game"]] = count.get(r["game"], 0) + 1
             todo.append((count[r["game"]], r["path"]))
+            if r["split"].startswith("twos"):
+                far[r["path"]] = np.hypot(float(r["x"]), float(r["y"])) * 0.03048
     todo = [p for _, p in sorted(todo)]      # a few from every game first
     if a.sample:
         todo = random.Random(1).sample(todo, a.sample)
@@ -103,7 +108,7 @@ if __name__ == "__main__":
         for p in here:
             left.discard(p)
             try:
-                frames_done += cache(eyes, ROOT / "clips/bard" / p, (OUT / p).with_suffix(".pkl"))
+                frames_done += cache(eyes, ROOT / "clips/bard" / p, (OUT / p).with_suffix(".pkl"), far.get(p))
             except Exception as e:
                 print("failed", p, repr(e), flush=True)
             i, quiet = i + 1, time.time()
