@@ -25,6 +25,26 @@ Scored on games left out, log loss, lower is better.
   zoom solved for one shot make up for each other's errors.
 - A network trained on clips alone: 0.675, against 0.650 for a straight-line model. Trained on tracked
   threes first, the same network gets 0.631.
+- The shooter's joints, arms, drift and the nearest defender at six moments around the release, on 2,628
+  shots: 0.50 to 0.52 for the first read, where 0.5 is a coin flip. Nothing there.
+- The raw path of the ball next to the rim on top of the 26 numbers, and two other kinds of model: 0.799 to
+  0.804 at 0.3 s before the rim. All of them agree, so the numbers already hold what can be seen.
+- More clips: 1,572 to 2,628 shots moved that score from 0.800 to 0.803. It has levelled off.
+- Filming the tracked threes with smaller errors or at 60 frames a second: between 0.736 and 0.750 against 0.737,
+  and 0.55 to 0.57 in the first 0.3 s whatever the camera. A sharper picture does not move the early call.
+
+## IN or OUT on every shot
+
+2,628 threes from 52 games, each scored by a model that never saw the game. Always saying OUT is right on 58.3%.
+
+| read at | right |
+|---|---|
+| first read, 0.10 s after the release | 58.4% |
+| 0.2 s after | 57.8% |
+| 0.4 s after | 59.2% |
+| 0.6 s after | 64.3% |
+| 0.8 s after | 69.7% |
+| 0.3 s before the rim | 73.2% |
 
 ## What did help
 
