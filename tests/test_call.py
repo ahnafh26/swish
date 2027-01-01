@@ -45,9 +45,13 @@ def test_twos_are_not_called():
 
 
 def test_short_attempts_receive_a_first_read_and_lock():
-    for distance in (1.1, 5.8, 7.2):
+    for distance in (2.1, 5.8, 7.2):
         c = calls([.55] * 12, dist=distance, twos=True)
         assert c["release"]["call"] == c["lock"]["call"] == "IN"
+
+
+def test_shots_at_the_rim_are_followed_but_not_called():
+    assert not calls([.9] * 12, dist=1.5, twos=True)
 
 
 def test_late_frames_never_create_a_prediction(monkeypatch):
@@ -66,7 +70,7 @@ def test_range_report_counts_unlocked_attempts_separately():
                              lost=False, seen_made=None) for d in (1.5, 4., 7.)]
     shots[1].calls.clear()
     summary = range_report(shots)
-    assert summary["short"]["calls"] == 1
+    assert summary["at the rim"]["tracked"] == 1 and summary["at the rim"]["calls"] == 0
     assert summary["mid-range"]["tracked"] == 1
     assert summary["mid-range"]["calls"] == 0
     assert summary["three-range"]["calls"] == 1

@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 from swish import overlay
-from swish.engine import THREE
+from swish.engine import CLOSE, THREE
 from swish.live import Live, playing, screen
 from swish.vision import BALL, HOOP, ahead, frames
 
@@ -34,7 +34,7 @@ def pick(monitor):
 
 def zone(dist):
     # Range bands only. The broadcast does not reliably show the shooter's toes.
-    return "three-range" if dist >= THREE else "mid-range" if dist >= 3 else "short"
+    return "three-range" if dist >= THREE else "mid-range" if dist >= CLOSE else "at the rim"
 
 
 def tally(shots, all_ranges=False):
@@ -49,7 +49,7 @@ def tally(shots, all_ranges=False):
 def range_report(shots):
     """Keep near-basket attempts separate without dropping uncertain tracks."""
     return {band: tally([s for s in shots if zone(s.dist) == band], True)
-            for band in ("short", "mid-range", "three-range")}
+            for band in ("at the rim", "mid-range", "three-range")}
 
 
 def main():
@@ -125,8 +125,6 @@ def main():
                 detail = "   ".join(f"{name.upper()} {b['calls']}/{b['tracked']}"
                                     for name, b in bands.items())
                 overlay.text(img, "Locked / detected    " + detail, (25, 76), .53)
-                if s and s.dist < THREE:
-                    overlay.text(img, "Experimental two-point estimate", (24, 525), .55)
             else:
                 stats = tally(live.eng.shots)
                 line = f"WATCHING {live.count['done']}   " + "{calls}/{tracked} called    Auto agreement {matched}/{read}".format(**stats)

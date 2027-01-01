@@ -3,6 +3,7 @@ import cv2
 import numpy as np
 
 from . import camera as cam
+from .engine import CLOSE
 
 WHITE, GREY, DARK = (255, 255, 255), (170, 170, 170), (24, 20, 18)
 COLOR = {"IN": (96, 200, 60), "OUT": (70, 70, 235)}
@@ -109,7 +110,7 @@ def panel(img, shot):
         text(img, "PASS", (a, y + 90), 1.5, GREY, 3)
         return
     if not shot.calls:
-        text(img, "NOT A THREE", (a, y + 76), 0.9, GREY, 2)
+        text(img, "AT THE RIM" if shot.dist < CLOSE else "NOT A THREE", (a, y + 76), 0.9, GREY, 2)
         text(img, "no call", (a, y + 106), 0.5, GREY)
         return
     if lock:

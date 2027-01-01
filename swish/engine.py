@@ -21,6 +21,7 @@ RIM = np.array([0.0, 0.0, ph.RIM_Z])
 FAR = 0.13      # seconds of free flight wanted before believing a release
 NEAR = 0.06     # the same when the hands were seen letting go
 THREE = 5.9     # metres, feet nearer than this are not taken for a three
+CLOSE = 2.0     # metres, nearer than this it is mostly layups and dunks: followed, never called
 LAST = 0.3      # seconds before the rim when a shot is locked whatever the chance
 
 SPOTS = 30      # camera solves remembered over cuts, the camera does not move in a game
@@ -636,7 +637,7 @@ class Engine:
     def _call(self, s, row):
         """IN or OUT on every reading. The first is kept as the release call, and the
         call is locked for good once it is sure or the ball is nearly there."""
-        if s.dist < THREE and not self.twos:          # the model only knows threes
+        if s.dist < (CLOSE if self.twos else THREE):
             return
         lo, hi = self.bar
         sure = row["p"] >= hi or row["p"] <= lo
