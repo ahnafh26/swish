@@ -2,55 +2,67 @@
 
 # swish
 
-Watches NBA broadcast video and calls a jump shot IN or OUT while the ball is still in the air.
+Watches NBA broadcast video, spots a three the moment it leaves the hand, and calls it IN or OUT while
+the ball is still in the air.
 
 ```
 pip install -r requirements.txt
-python call.py game.mp4 --start 12:30 --end 13:00
+python call.py game.mp4 --start 12:30 --end 13:00     # a video file
+python live.py                                        # a game on your screen, drag a box around it
 ```
 
-This writes `out/game.mp4` with the calls drawn on, and `out/game.json`. It needs ffmpeg on the
-path. An NVIDIA GPU runs at about 10 frames a second; `--cpu` works but is slow.
+`call.py` writes `out/game.mp4` with the calls drawn on, and `out/game.json`. It needs ffmpeg on the path
+and runs at about 10 frames a second. `live.py` keeps up with a game at normal speed on an RTX 3050 laptop,
+about 0.07 s behind the picture. For that speed run `python scripts/make_fast.py` once. Some players
+do not let their picture be read, then live.py says the picture is black.
 
 ## What the panel says
 
-- **At release**: IN, OUT or TOO CLOSE, given about 0.17 s after the ball leaves the hand. It never changes afterwards.
-- **Live**: the chance of going in, updated every frame. The first time it passes 70% either way, that call is locked.
-- **It went**: the real result, read from the net afterwards. Left blank when unsure.
+- **Released**: a frame or two after the ball leaves the hand, how often threes go in from there.
+- **IN? or OUT?**, faded: the first read, about 0.1 s after the release. It can still change.
+- **IN or OUT**, solid: the locked call. It comes as soon as the program is sure, and at the latest 0.3 s before
+  the rim. Every three gets one and it never changes.
+- **It went**: the real result, read from the net afterwards. Blank when unsure.
 
-No call uses a frame that comes after it. `tests/test_engine.py` checks this.
+`--sure 70`, `80` (normal) or `90` sets how sure it has to be to lock early. No call uses a frame that comes
+after it, `tests/test_engine.py` checks this.
 
 ## Results
 
-Blind test: 240 three-point clips from six games that were never used for training or tuning.
-The model was frozen in commit `5d14011` and run once. The shot was found in 211 of the 240 clips.
+Blind test: all 520 clean threes from eight games, drawn at random before any of their footage was downloaded.
+The program was frozen in commit `b463336` and run once. It found 472 of the 520.
 
-| | right | |
-|---|---|---|
-| Always say "miss" | 125 of 211 | 59% |
-| Side picked at release, forced on every shot | 114 of 211 | **54%** |
-| Side picked at the rim, forced on every shot | 148 of 211 | 70% |
-| IN or OUT called at release | 12 of 15 | 80% |
-| IN or OUT called before the rim | 91 of 120 | **76%** |
-| ... the OUT calls | 77 of 97 | 79% |
-| ... the IN calls | 14 of 23 | 61% |
+| | right | | 95% range |
+|---|---|---|---|
+| Always say OUT | 289 of 472 | 61% | 57-66% |
+| First read, 0.1 s after the release | 281 of 472 | **60%** | 55-64% |
+| 0.2 s after the release | 280 of 472 | 59% | 55-64% |
+| 0.4 s after the release | 294 of 472 | 62% | 58-67% |
+| 0.6 s after the release | 313 of 472 | 66% | 62-70% |
+| **Locked call, every shot** | 348 of 472 | **74%** | 70-77% |
+| ... the OUT calls | 220 of 275 | 80% | 75-84% |
+| ... the IN calls | 128 of 197 | 65% | 58-71% |
+| Only the calls it was sure of | 155 of 186 | **83%** | 77-88% |
+| ... with `--sure 90` | 89 of 97 | 92% | 85-96% |
 
-Locked calls come 0.58 s before the ball reaches the rim (median). Every clip, right or wrong, is in
-[docs/blind_test.csv](docs/blind_test.csv).
+Every clip, right or wrong, is in [docs/blind_test_2.csv](docs/blind_test_2.csv). The same test at the rim
+itself gives 76%. The first version got 70% there
+on its own [blind test](docs/blind_test.csv).
 
 What this means:
 
-- **It cannot call most shots at release.** Forced to pick then, it does no better than always
-  saying "miss". It says TOO CLOSE on 93% of shots, and 15 calls are too few to trust the 80%.
-- **It gets useful in flight**, as more of the arc is seen.
-- **IN is harder than OUT.** 23 IN calls is a small sample, and 61% is not much to rely on.
+- **The first read is instant but it is a guess.** It is no better than always saying OUT.
+- **The call is earned in flight.** From about 0.6 s after the release it knows something, and it is at its best
+  in the last third of the flight.
+- **The sure calls are all OUT.** It can see a bad miss coming early. It is never that sure of a make.
 
 ### Why not at release?
 
-The ball's path really is fixed once it leaves the fingers. Measuring it is the problem. A three
-that goes in and one that rims out can differ by a few centimetres at the rim. In the first tenths of a
-second one broadcast camera sees the ball as a blur about 25 pixels wide, and it can hardly tell how far
-the ball is from the camera. That leaves an error of about 20 cm at the rim even late in the flight.
+The path really is fixed once the ball leaves the fingers. Measuring it is the problem. A make and a rim-out
+can differ by a few centimetres at the rim, and in the first tenths of a second one camera sees a small blur and
+can hardly tell how far away it is. Even on 19,355 threes measured in 3D by the cameras in NBA arenas, the first
+0.2 s of flight do no better than always saying OUT. The shooter's body, arms and the nearest defender do not
+help either. See [docs/notes.md](docs/notes.md).
 
 ### Famous shots
 
@@ -68,27 +80,33 @@ Curry's shot is missed because the hoop is out of the picture when he lets go.
 
 ## How it works
 
-1. A YOLO11 detector finds the ball, hoop and players. A second model finds the court.
-2. The painted lines and the rim give the camera's position and direction, frame by frame.
-3. A flight path with gravity, drag and backspin is fitted to the ball sightings.
-4. 300 likely versions of that flight are simulated against the rim and backboard.
-5. A small model fitted on ten other games turns that into an honest probability.
+1. YOLO11 models find the ball, the hoop, the players and everyone's joints. Another finds the court.
+2. The wrists show the moment the ball leaves the hand, and whose hand it was.
+3. The painted lines and the rim give the camera's position and direction, frame by frame.
+4. A flight path with gravity, drag and backspin is fitted to the ball sightings.
+5. 300 likely versions of that flight are simulated against the rim and backboard.
+6. Small networks turn that into a chance. They learned from 19,328 tracked NBA threes, seen through a
+   simulated broadcast camera, and then from 2,723 real broadcast threes.
 
 ## Limits
 
-- Made for the normal sideline broadcast camera. Replays, close-ups and phone videos are skipped.
+- Made for the normal sideline camera at 720p or better. Replays, close-ups and phone videos are skipped.
 - The hoop has to be in the picture around the release.
-- Tested on threes only. Shorter jump shots are called but not measured. Layups and dunks are ignored.
+- Threes only. Nearer shots are followed but not called, it was bad at them. Long twos sometimes pass for threes.
+- It misses about one three in ten, mostly when a defender hides the release.
+- The first alert fires about once a minute with no shot behind it. It goes away and never becomes a call.
 
 ## Rebuilding it
 
 ```
-python scripts/get_clips.py          # download the clips
-python scripts/make_detector_data.py # then make_court_data.py
-python scripts/train_models.py ball  # then court
-python scripts/cache_vision.py train 40
-python scripts/replay.py train
-python scripts/calibrate.py          # then fit_result.py
+python scripts/get_clips.py train more        # download the clips
+python scripts/make_detector_data.py          # then make_court_data.py
+python scripts/train_models.py ball           # then court
+python scripts/cache_vision.py train more --joints
+python scripts/replay.py train                # then more
+python scripts/fit_release.py train           # then fit_result.py
+python scripts/tracked.py get                 # then film 0/3, 1/3 and 2/3
+python scripts/train_call.py
 ```
 
 The label sets for the detector and the court model have to be downloaded separately.
@@ -96,6 +114,7 @@ The label sets for the detector and the court model have to be downloaded separa
 ## Credits
 
 - Clips and labels: BARD and E-BARD by Gabriele Giudici and others, CC BY 4.0
+- Tracked threes: [RNN_basketball](https://github.com/RobRomijnders/RNN_basketball) by Shah and Romijnders
 - Court keypoints: dataset by sameer-prasad-koppolu on Roboflow, CC BY 4.0
 - Detectors: [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO11, AGPL-3.0
 
