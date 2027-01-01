@@ -69,12 +69,13 @@ help either. See [docs/notes.md](docs/notes.md).
 These are not part of the blind test. Fixes for camera flashes, for a ball lost against the crowd and for
 reading the result were made while looking at them. The probability model never saw them.
 
-| shot | at release | before the rim | result |
+| shot | first read | locked call | result |
 |---|---|---|---|
-| Kawhi Leonard v Philadelphia, 2019 | TOO CLOSE (44%) | no call | in, after four bounces |
-| Damian Lillard v Oklahoma City, 2019 | OUT (25%) | OUT | **in, so the call was wrong** |
-| Luka Doncic v Clippers | OUT (29%) | OUT | out |
+| Kawhi Leonard v Philadelphia, 2019 | no call, it is a long two | no call | in, after four bounces |
+| Damian Lillard v Oklahoma City, 2019 | OUT (39%) | OUT (42%) | **in, so the call was wrong** |
+| Luka Doncic v Clippers | OUT (31%) | OUT (20%) | out |
 | Stephen Curry v Oklahoma City, 2016 | not found | not found | in |
+| Russell Westbrook miss | not found | not found | out |
 
 Curry's shot is missed because the hoop is out of the picture when he lets go.
 
