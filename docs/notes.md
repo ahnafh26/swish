@@ -211,3 +211,23 @@ sampling or calibration. Accuracy was 42.6% with release estimates, 43.5% with
 later angle substituted, 50.0% with later lateral offset, 60.9% with later depth,
 63.7% with both offsets, and 64.3% with all later estimates. This checks the
 simulator against noisy fitted targets. No future inputs went into release scoring.
+
+## Subpixel center and apparent-size experiment
+
+Run scripts/v3_edges.py, scripts/v3_depth.py and scripts/v3_depth_check.py in order.
+600 development shots sampled with seed 314 across 60 games. No supervised training
+or blind draw. Radial gradients returned usable measurements on 82.5% of sightings.
+The radius residual removes constant offsets and uses camera pose, focal length and
+fitted 3D depth. Four fits use identical tracks and simulation seeds.
+
+| Time | Baseline median error | Center | Radius | Both | Both minus baseline, 95% game bootstrap |
+|---|---:|---:|---:|---:|---:|
+| 100 ms | 24.67 cm | 24.38 | 24.67 | 24.39 | -1.64 to +1.01 cm |
+| 200 ms | 22.82 cm | 23.31 | 22.79 | 23.46 | -1.26 to +1.94 cm |
+| 400 ms | 13.69 cm | 14.75 | 13.68 | 14.79 | +0.44 to +1.82 cm |
+
+Depth reference is the later original fit, which shares measurements with the baseline
+and can favor it. Scorable references numbered 595, 591 and 575. Actual outcomes were
+scored on all 600. Combined raw simulation accuracy was 61.7%, 61.3% and 61.0%,
+against 61.8% always OUT. These are early-flight development checks only.
+No live changes.
