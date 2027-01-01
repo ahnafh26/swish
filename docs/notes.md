@@ -65,3 +65,14 @@ as much as the gap between a make and a miss. Lining every frame up with the rim
 Checked by eye on 20 random training shots where the alert fired, frame by frame. In 17 the alert came on
 the first frame with the ball clear of the fingers, in one a frame early, in one a frame late. One was too
 blurred to tell. Over all training shots the alert fires at all on about 90%.
+
+## Does it cry wolf?
+
+240 plays with no three in them, 35 minutes, from training games.
+
+- Turnovers and fouls: 6 of 80 clips had a "three" called. By eye, five are real shots taken after the whistle
+  and one is a fouled player falling with the ball in the air. No pass was called as a three.
+- Free throws: none of 80 taken for a three.
+- Two-pointers: 10 in 80 clips were placed beyond 22 feet. Long twos and the odd wrong shooter.
+- The first alert, from the hands alone, fired 43 times with no shot behind it, a bit more than once a minute.
+  It goes away by itself after half a second and never turns into a call.
