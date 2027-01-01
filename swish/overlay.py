@@ -94,6 +94,9 @@ def panel(img, shot):
     a, b = x + 14, x + 204
     p = lock["p"] if lock else last["p"]      # that call and its number both stay
     text(img, f"{shot.dist / 0.3048:.0f} FT SHOT", (a, y + 26), 0.55, GREY)
+    if shot.selective and not lock and not shot.passed:
+        text(img, "TRACKING", (a, y + 90), 1.0, GREY, 2)
+        return
     if shot.passed:
         text(img, "PASS", (a, y + 90), 1.5, GREY, 3)
         return

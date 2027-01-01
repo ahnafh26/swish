@@ -3,6 +3,7 @@
 `Engine.feed` only ever knows the frames it has been given, so a call made at
 time t uses nothing after t.
 """
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -44,6 +45,7 @@ class Shot:
     hop_fit: ShotFit = None
     hops: int = 0
     calls: dict = field(default_factory=dict)       # "release" and "lock"
+    selective: bool = False
     passed: bool = False
     over: bool = False
     lost: bool = False
@@ -62,6 +64,7 @@ class Engine:
         if selective and (twos or at_release):
             raise ValueError("selective mode requires in-flight threes")
         self.selective = selective
+        self.capture_at = None
         self.result = result
         self.spot = spot                 # sees the hands let go, needs joints
         self.shots, self.hints = [], []
@@ -606,16 +609,21 @@ class Engine:
         lo, hi = self.bar
         sure = row["p"] >= hi or row["p"] <= lo
         if self.selective:
+            s.selective = True
             if s.passed or "lock" in s.calls:
                 return
-            if row["left"] < 0.15:
+            lag = max(0., time.perf_counter() - self.capture_at) if self.capture_at is not None else 0.
+            if row["left"] < max(0.15, lag + 0.05):
                 s.passed = True
                 return
             prev = s.log[-2] if len(s.log) >= 2 else None
-            sure = bool(prev and 0 < row["t"] - prev["t"] <= 0.1 and
-                        (max(prev["p"], row["p"]) <= 0.25 or min(prev["p"], row["p"]) >= 0.75))
+            sure = bool(prev and not prev.get("stale") and not row.get("stale")
+                        and 0 < row["t"] - prev["t"] <= 0.1 and
+                        (max(prev["p"], row["p"]) <= 0.20 or min(prev["p"], row["p"]) >= 0.70))
         c = dict(call="IN" if row["p"] >= 0.5 else "OUT", p=row["p"], t=row["t"], after=row["flown"],
                  left=row["left"], sure=sure, at_release=self.at_release)
+        if self.selective:
+            c["net_lead"] = row["left"] - lag
         s.calls.setdefault("release", c)
         if sure or self.at_release or (not self.selective and self.last is not None and row["left"] <= self.last):
             s.calls.setdefault("lock", c)

@@ -31,3 +31,16 @@ def test_pass_is_final():
     assert s.passed and "lock" not in s.calls
     with pytest.raises(ValueError):
         Engine(selective=True, twos=True)
+
+
+def test_lag_and_repeated_measurements_cannot_confirm(monkeypatch):
+    e = Engine(selective=True)
+    s = Shot(0, 0, "left", 7, None, None)
+    feed(e, s, .8, .1)
+    s.log[-1]["stale"] = True
+    feed(e, s, .8, .13)
+    assert "lock" not in s.calls
+    monkeypatch.setattr("swish.engine.time.perf_counter", lambda: 10.)
+    e.capture_at = 9.63
+    feed(e, s, .8, .16)
+    assert s.passed and "lock" not in s.calls

@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 
 from swish import overlay
+from swish.engine import THREE
 from swish.live import Live, playing, screen
 from swish.vision import ahead, frames
 
@@ -29,6 +30,19 @@ def pick(monitor):
     if w < 300 or h < 170:
         raise SystemExit("that box is too small, the game should fill it")
     return x, y, w, h
+
+
+def zone(dist):
+    # Range bands only. The broadcast does not reliably show the shooter's toes.
+    return "three-range" if dist >= THREE else "mid-range" if dist >= 3 else "short"
+
+
+def tally(shots):
+    eligible = [s for s in shots if s.dist >= THREE]
+    locked = [s for s in eligible if "lock" in s.calls]
+    known = [s for s in locked if s.seen_made is not None]
+    return dict(tracked=len(eligible), calls=len(locked), read=len(known),
+                matched=sum(int((s.calls["lock"]["call"] == "IN") == s.seen_made) for s in known))
 
 
 def main():
@@ -67,7 +81,8 @@ def main():
         s, now = o["shot"], time.strftime("%H:%M:%S")
         if o["hint"] and o["hint"] is not hint:
             hint = o["hint"]
-            print(f"{now}  shot, {100 * hint['p']:.0f}% usual from there")
+            if not a.v7:
+                print(f"{now}  shot, {100 * hint['p']:.0f}% usual from there")
         if s:
             shown = (s, o["t"])
             for k, word in (("release", "first read"), ("lock", "LOCKED")):
@@ -75,11 +90,16 @@ def main():
                     told.add((id(s), k))
                     c = s.calls[k]
                     print(f"{now}  {s.dist / 0.3048:.0f} ft  {word} {c['call']}, {100 * c['p']:.0f}% to go in, "
-                          f"{c['after']:.2f}s after release, {c['left']:.2f}s before the rim")
+                          f"{c['after']:.2f}s after release, {c.get('net_lead', c['left']):.2f}s before the rim")
         if not a.hide:
             img = o["img"].copy()
-            overlay.draw(img, o["frame"], s, o["hint"], o["pose"], o["view"],
+            overlay.draw(img, o["frame"], s, None if a.v7 else o["hint"], o["pose"], o["view"],
                          shown[0] if shown and o["t"] - shown[1] < 2.0 else None)
+            if a.v7:
+                stats = tally(live.eng.shots)
+                line = "V7   {calls}/{tracked} called    Auto agreement {matched}/{read}".format(**stats)
+                cv2.rectangle(img, (15, 10), (570, 49), overlay.DARK, -1)
+                overlay.text(img, line, (25, 37), .59)
             cv2.imshow("swish", img)
             if cv2.waitKey(1) == ord("q"):
                 break
@@ -101,9 +121,10 @@ def main():
         r = lambda c: c and {k: round(float(v), 3) if isinstance(v, float) else v for k, v in c.items()}
         rows = [dict(release=round(s.release, 2), feet=round(s.dist / 0.3048, 1), alert=s.hint and round(s.hint["t"], 2),
                      seen=round(s.seen, 2), first=r(s.calls.get("release")), lock=r(s.calls.get("lock")),
-                     lost=s.lost, went=went[s.seen_made]) for s in live.eng.shots]
+                     zone=zone(s.dist), passed=s.passed, lost=s.lost, went=went[s.seen_made]) for s in live.eng.shots]
         with open(a.log, "w") as f:
-            json.dump(dict(pictures=n, behind=float(np.median(lag)), worst=float(np.quantile(lag, 0.99)), shots=rows), f, indent=1)
+            json.dump(dict(pictures=n, source="replay" if a.video else "screen",
+                           v7=a.v7, three_range=tally(live.eng.shots), behind=float(np.median(lag)), worst=float(np.quantile(lag, 0.99)), shots=rows), f, indent=1)
 
 
 if __name__ == "__main__":

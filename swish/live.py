@@ -193,6 +193,7 @@ class Live:
         while (x := self._get(self.seen)) is not None:
             at, t, img, boxes, people = x
             f = self.eyes.look(img, t, boxes, people)
+            self.eng.capture_at = at
             shot = self.eng.feed(f)
             pose = self.eng.pose_now() if shot else None
             with self.lock:
