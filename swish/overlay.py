@@ -92,8 +92,11 @@ def panel(img, shot):
     box(img, (x, y), (x + w, y + h), DARK)
     lock, last = shot.calls.get("lock"), shot.log[-1]
     a, b = x + 14, x + 204
-    p = lock["p"] if lock and lock.get("at_release") else last["p"]      # that call and its number both stay
+    p = lock["p"] if lock else last["p"]      # that call and its number both stay
     text(img, f"{shot.dist / 0.3048:.0f} FT SHOT", (a, y + 26), 0.55, GREY)
+    if shot.passed:
+        text(img, "PASS", (a, y + 90), 1.5, GREY, 3)
+        return
     if not shot.calls:
         text(img, "NOT A THREE", (a, y + 76), 0.9, GREY, 2)
         text(img, "no call", (a, y + 106), 0.5, GREY)

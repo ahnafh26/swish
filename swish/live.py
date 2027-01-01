@@ -127,8 +127,8 @@ def warm_up(eyes):
 class Live:
     """Feed it a source of (time, picture). `latest()` gives what to show."""
 
-    def __init__(self, source, sure="80", clock=True, at_release=False):
-        self.eyes, self.eng = Eyes(joints=True), Engine.load(sure, at_release=at_release)
+    def __init__(self, source, sure="80", clock=True, at_release=False, twos=False, selective=False):
+        self.eyes, self.eng = Eyes(joints=True), Engine.load(sure, twos, at_release, selective)
         warm_up(self.eyes)
         self.source, self.clock = source, Clock() if clock else None
         self.pics, self.seen = Queue(3), Queue(3)
@@ -143,6 +143,8 @@ class Live:
     def _guard(self, f):
         try:
             f()
+            if f != self._follow:  # downstream workers drain through the sentinel
+                return
         except Exception as e:
             self.error = e
         self.stop.set()

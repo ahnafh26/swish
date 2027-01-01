@@ -38,17 +38,21 @@ def main():
     a.add_argument("--area", help="x,y,w,h on the screen, instead of dragging")
     a.add_argument("--video", help="play this file instead of watching the screen")
     a.add_argument("--sure", default="80", choices=["70", "80", "90"], help="how sure to be before locking the call early")
+    a.add_argument("--twos", action="store_true", help="experimental calls for shorter shots")
+    a.add_argument("--v7", action="store_true", help="selective three-point calls only")
     a.add_argument("--at-release", action="store_true", help="lock the first read and keep it. Right no more often than always saying OUT")
     a.add_argument("--seconds", type=float, help="stop after this long")
     a.add_argument("--hide", action="store_true", help="no window, only print")
     a.add_argument("--log", help="write every shot to this json file at the end")
     a = a.parse_args()
+    if a.v7 and (a.twos or a.at_release or a.sure != "80"):
+        raise SystemExit("--v7 uses its own three-point lock policy, omit --twos, --at-release and --sure")
     cv2.setNumThreads(4)
     if a.video:
-        live = Live(playing(ahead(frames(a.video))), a.sure, clock=False, at_release=a.at_release)
+        live = Live(playing(ahead(frames(a.video))), a.sure, clock=False, at_release=a.at_release, twos=a.twos, selective=a.v7)
     else:
         area = tuple(map(int, a.area.split(","))) if a.area else None if a.window else pick(a.monitor)
-        live = Live(screen(a.monitor, a.window, area), a.sure, at_release=a.at_release)
+        live = Live(screen(a.monitor, a.window, area), a.sure, at_release=a.at_release, twos=a.twos, selective=a.v7)
     print("watching, q in the window to quit")
     shown, hint, told, t0, black = None, None, set(), time.time(), False
     while not live.stop.is_set() and not (a.seconds and time.time() - t0 > a.seconds):
@@ -67,7 +71,7 @@ def main():
         if s:
             shown = (s, o["t"])
             for k, word in (("release", "first read"), ("lock", "LOCKED")):
-                if k in s.calls and (id(s), k) not in told:
+                if (not a.v7 or k == "lock") and k in s.calls and (id(s), k) not in told:
                     told.add((id(s), k))
                     c = s.calls[k]
                     print(f"{now}  {s.dist / 0.3048:.0f} ft  {word} {c['call']}, {100 * c['p']:.0f}% to go in, "

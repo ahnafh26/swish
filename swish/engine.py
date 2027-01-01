@@ -44,6 +44,7 @@ class Shot:
     hop_fit: ShotFit = None
     hops: int = 0
     calls: dict = field(default_factory=dict)       # "release" and "lock"
+    passed: bool = False
     over: bool = False
     lost: bool = False
     shift: np.ndarray = None        # picture offset of the rim, see Engine.rim_shift
@@ -52,24 +53,27 @@ class Shot:
 
 
 class Engine:
-    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None, last=LAST, twos=False, at_release=False):
+    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None, last=LAST, twos=False, at_release=False, selective=False):
         """bar: lock OUT below the first number and IN above the second.
         last: seconds before the rim by which every shot is locked, None for never.
         at_release: lock the first read, sure or not."""
         self.prior, self.model, self.sims = prior or Prior(), model, sims
         self.bar, self.last, self.twos, self.at_release = bar, last, twos, at_release
+        if selective and (twos or at_release):
+            raise ValueError("selective mode requires in-flight threes")
+        self.selective = selective
         self.result = result
         self.spot = spot                 # sees the hands let go, needs joints
         self.shots, self.hints = [], []
         self.clear()
 
     @classmethod
-    def load(cls, sure="80", twos=False, at_release=False):
+    def load(cls, sure="80", twos=False, at_release=False, selective=False):
         """The trained engine. sure: how strict to be with calls, see Model.bars.
         twos: call nearer shots too, which the model never learned."""
         m = Model.load()
         return cls(model=m, bar=m.bars[sure], result=result.Result.load(), spot=Release.load(), twos=twos,
-                   at_release=at_release)
+                   at_release=at_release, selective=selective)
 
     def clear(self):
         self.h = deque(maxlen=420)       # recent frames of this camera shot
@@ -601,10 +605,19 @@ class Engine:
             return
         lo, hi = self.bar
         sure = row["p"] >= hi or row["p"] <= lo
+        if self.selective:
+            if s.passed or "lock" in s.calls:
+                return
+            if row["left"] < 0.15:
+                s.passed = True
+                return
+            prev = s.log[-2] if len(s.log) >= 2 else None
+            sure = bool(prev and 0 < row["t"] - prev["t"] <= 0.1 and
+                        (max(prev["p"], row["p"]) <= 0.25 or min(prev["p"], row["p"]) >= 0.75))
         c = dict(call="IN" if row["p"] >= 0.5 else "OUT", p=row["p"], t=row["t"], after=row["flown"],
                  left=row["left"], sure=sure, at_release=self.at_release)
         s.calls.setdefault("release", c)
-        if sure or self.at_release or (self.last is not None and row["left"] <= self.last):
+        if sure or self.at_release or (not self.selective and self.last is not None and row["left"] <= self.last):
             s.calls.setdefault("lock", c)
 
     def _after(self, s, e):
