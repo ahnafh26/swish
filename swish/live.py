@@ -127,8 +127,8 @@ def warm_up(eyes):
 class Live:
     """Feed it a source of (time, picture). `latest()` gives what to show."""
 
-    def __init__(self, source, sure="80", clock=True):
-        self.eyes, self.eng = Eyes(joints=True), Engine.load(sure)
+    def __init__(self, source, sure="80", clock=True, at_release=False):
+        self.eyes, self.eng = Eyes(joints=True), Engine.load(sure, at_release=at_release)
         warm_up(self.eyes)
         self.source, self.clock = source, Clock() if clock else None
         self.pics, self.seen = Queue(3), Queue(3)

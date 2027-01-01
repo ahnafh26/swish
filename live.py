@@ -38,16 +38,17 @@ def main():
     a.add_argument("--area", help="x,y,w,h on the screen, instead of dragging")
     a.add_argument("--video", help="play this file instead of watching the screen")
     a.add_argument("--sure", default="80", choices=["70", "80", "90"], help="how sure to be before locking the call early")
+    a.add_argument("--at-release", action="store_true", help="lock the first read and keep it. Right no more often than always saying OUT")
     a.add_argument("--seconds", type=float, help="stop after this long")
     a.add_argument("--hide", action="store_true", help="no window, only print")
     a.add_argument("--log", help="write every shot to this json file at the end")
     a = a.parse_args()
     cv2.setNumThreads(4)
     if a.video:
-        live = Live(playing(ahead(frames(a.video))), a.sure, clock=False)
+        live = Live(playing(ahead(frames(a.video))), a.sure, clock=False, at_release=a.at_release)
     else:
         area = tuple(map(int, a.area.split(","))) if a.area else None if a.window else pick(a.monitor)
-        live = Live(screen(a.monitor, a.window, area), a.sure)
+        live = Live(screen(a.monitor, a.window, area), a.sure, at_release=a.at_release)
     print("watching, q in the window to quit")
     shown, hint, told, t0, black = None, None, set(), time.time(), False
     while not live.stop.is_set() and not (a.seconds and time.time() - t0 > a.seconds):
