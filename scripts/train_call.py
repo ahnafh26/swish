@@ -7,6 +7,7 @@ has seen it. The blind games are not touched.
     python scripts/train_call.py            # score, then fit and save
 """
 import glob
+import os
 import pickle
 import sys
 from pathlib import Path
@@ -19,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from swish import model as M  # noqa: E402
 from swish.camera import world_sign  # noqa: E402
 
-DEV = "cuda" if torch.cuda.is_available() else "cpu"
+DEV = os.environ.get("SWISH_DEV") or ("cuda" if torch.cuda.is_available() else "cpu")
 STEPS = ((0.9, "0.9"), (0.7, "0.7"), (0.5, "0.5"), (0.3, "0.3"), (0.1, "0.1"))
 NETS = 6            # copies trained side by side and averaged
 
