@@ -88,3 +88,19 @@ def test_radial_edges(monkeypatch):
     rgb = np.repeat(a[:,:,None],3,2)
     np.testing.assert_allclose(edge(rgb,[40,40],11),[1.2,-.6,11],atol=.2)
     assert np.isnan(edge(np.zeros_like(rgb),[40,40],11)).all()
+
+
+def test_simulated_cutoff_is_prefix_only(monkeypatch):
+    import numpy as np
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from v3_sim_transfer import features, design, T
+    from v3_synthetic import generate
+    ref,C,pose,uv,*_ = generate(np.random.default_rng(99),5,T,np.zeros((2,2)))
+    roll = np.zeros(5)
+    before = features(ref,C,pose,uv,roll)
+    uv[:,4:] += 100
+    pose[:,4:,0] += .2
+    after = features(ref,C,pose,uv,roll)
+    np.testing.assert_array_equal(design(before,4),design(after,4))
+    assert not np.array_equal(design(before,7),design(after,7))
