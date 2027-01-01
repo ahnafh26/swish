@@ -37,9 +37,9 @@ ERR = dict(px=0.6, C=(0.10, 0.9, 0.25), rim=(0.3, 1.2), feet=0.45, drift=0.2)
 BIAS = 0.033    # metres the tracking puts makes short of the middle, along the court
 
 
-def get():
+def get(archive=None):
     """Arcs in metres in the rim frame, from just after release to the rim."""
-    raw = tarfile.open(fileobj=io.BytesIO(urllib.request.urlopen(URL).read()))
+    raw = tarfile.open(archive) if archive else tarfile.open(fileobj=io.BytesIO(urllib.request.urlopen(URL).read()))
     rows = defaultdict(list)
     for a in csv.reader(io.TextIOWrapper(raw.extractfile(raw.getnames()[0]))):
         if a[0]:
@@ -54,7 +54,7 @@ def get():
         top = int(np.argmax(p[:, 2]))
         end = [i for i in range(top, len(p)) if p[i, 2] <= 10.8 * FT or d[i] < FT]
         if end and 6.4 < d[0] < 9.8 and 5 < top < 40:
-            out.append(dict(game=k.split("_")[0], make=int(v[0, 0] == 1), p=p[:end[0] + 1]))
+            out.append(dict(game=k.split("_")[0], source_id=k, clock=float(v[0,4]), make=int(v[0, 0] == 1), p=p[:end[0] + 1]))
     return out
 
 
@@ -139,3 +139,4 @@ if __name__ == "__main__":
             out.append(dict(id=i, game=a["game"], make=a["make"], rows=rows))
     pickle.dump(out, open(OUT / f"part{k}.pkl", "wb"))
     print(k, len(out), "filmed", flush=True)
+
