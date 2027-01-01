@@ -68,6 +68,14 @@ def main():
         area = tuple(map(int, a.area.split(","))) if a.area else None if a.window else pick(a.monitor)
         live = Live(screen(a.monitor, a.window, area), a.sure, at_release=a.at_release, twos=a.twos, selective=a.v7)
     print("watching, q in the window to quit")
+    if not a.hide:
+        cv2.namedWindow("swish", cv2.WINDOW_NORMAL)
+        cv2.resizeWindow("swish", 960, 540)
+        if not a.video:
+            import ctypes
+            u = ctypes.windll.user32
+            if u.GetSystemMetrics(76) + u.GetSystemMetrics(78) >= u.GetSystemMetrics(0) + 1000:
+                cv2.moveWindow("swish", u.GetSystemMetrics(0) + 25, 60)
     shown, hint, told, t0, black = None, None, set(), time.time(), False
     while not live.stop.is_set() and not (a.seconds and time.time() - t0 > a.seconds):
         o = live.latest()
@@ -97,8 +105,8 @@ def main():
                          shown[0] if shown and o["t"] - shown[1] < 2.0 else None)
             if a.v7:
                 stats = tally(live.eng.shots)
-                line = "V7   {calls}/{tracked} called    Auto agreement {matched}/{read}".format(**stats)
-                cv2.rectangle(img, (15, 10), (570, 49), overlay.DARK, -1)
+                line = f"WATCHING {live.count['done']}   " + "{calls}/{tracked} called    Auto agreement {matched}/{read}".format(**stats)
+                cv2.rectangle(img, (15, 10), (810, 49), overlay.DARK, -1)
                 overlay.text(img, line, (25, 37), .59)
             cv2.imshow("swish", img)
             if cv2.waitKey(1) == ord("q"):

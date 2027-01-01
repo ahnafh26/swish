@@ -64,6 +64,17 @@ class Fresh:
 
 def screen(monitor=1, window=None, area=None):
     """Yield (time, picture) from a monitor or window. area: x, y, w, h to cut out."""
+    if not window:
+        from mss import MSS
+        with MSS() as capture:
+            rect = capture.monitors[monitor]
+            if area:
+                x, y, w, h = area
+                rect = dict(left=rect["left"] + x, top=rect["top"] + y, width=w, height=h)
+            while True:
+                start = time.perf_counter()
+                yield start, np.asarray(capture.grab(rect))[:, :, :3].copy()
+                time.sleep(max(0, 1 / 60 - (time.perf_counter() - start)))
     from windows_capture import WindowsCapture
     q = Queue(4)
     cap = WindowsCapture(cursor_capture=False, draw_border=False, window_name=window,
