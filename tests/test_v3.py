@@ -104,3 +104,12 @@ def test_simulated_cutoff_is_prefix_only(monkeypatch):
     after = features(ref,C,pose,uv,roll)
     np.testing.assert_array_equal(design(before,4),design(after,4))
     assert not np.array_equal(design(before,7),design(after,7))
+
+
+def test_flight_history_does_not_round_up(monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from v3_history import prefix
+    shot = {"rows":[{"flown":.133},{"flown":.20000000001},{"flown":.233}]}
+    assert prefix(shot,.1) == []
+    assert prefix(shot,.2) == shot["rows"][:2]
