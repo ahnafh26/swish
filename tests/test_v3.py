@@ -67,3 +67,12 @@ def test_window_cutoffs(monkeypatch):
         assert np.array_equal(window(x,name)[0],np.arange(end-16,end+1))
     with pytest.raises(ValueError):
         window(x[:,:-1],"original")
+
+
+def test_inverse_launch():
+    import numpy as np
+    from scripts.v3_launch import launch, ph
+    a = np.array([[7.,2.65,0.,48.,.12,.04],[8.,2.65,np.pi/2,51.,-.08,.1]])
+    start,v = launch(a)
+    land = ph.crossing(start,v,np.full(2,ph.LIFT),h=1/60)
+    np.testing.assert_allclose(land,[[-.12,-.04],[.1,.08]],atol=.001)
