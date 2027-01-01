@@ -22,9 +22,9 @@ def summarize(x):
     return np.r_[last,recent.mean(0),recent.std(0),last-recent[0]]
 
 
-def score(X,y,f):
-    p = np.zeros((len(y),2))
-    for k in range(5):
+def score(X,y,f,held=range(5)):
+    p = np.full((len(y),2),np.nan)
+    for k in held:
         tr,te = f!=k,f==k
         models = [make_pipeline(StandardScaler(),LogisticRegression(C=.01,max_iter=500)),
                   HistGradientBoostingClassifier(max_iter=65,max_leaf_nodes=7,l2_regularization=8,
@@ -56,3 +56,4 @@ def main():
 if __name__=="__main__":
     with threadpool_limits(limits=2):
         main()
+
