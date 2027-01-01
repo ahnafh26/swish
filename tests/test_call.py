@@ -58,3 +58,15 @@ def test_late_frames_never_create_a_prediction(monkeypatch):
     for row in rows([.8, .9], start=.4):
         engine._call(s, row)
     assert s.late and not s.calls
+
+
+def test_range_report_counts_unlocked_attempts_separately():
+    from live import range_report
+    shots = [SimpleNamespace(dist=d, calls=calls([.8], dist=d, twos=True),
+                             lost=False, seen_made=None) for d in (1.5, 4., 7.)]
+    shots[1].calls.clear()
+    summary = range_report(shots)
+    assert summary["short"]["calls"] == 1
+    assert summary["mid-range"]["tracked"] == 1
+    assert summary["mid-range"]["calls"] == 0
+    assert summary["three-range"]["calls"] == 1

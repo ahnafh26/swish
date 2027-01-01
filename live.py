@@ -46,6 +46,12 @@ def tally(shots, all_ranges=False):
                 matched=sum(int((s.calls["lock"]["call"] == "IN") == s.seen_made) for s in known))
 
 
+def range_report(shots):
+    """Keep near-basket attempts separate without dropping uncertain tracks."""
+    return {band: tally([s for s in shots if zone(s.dist) == band], True)
+            for band in ("short", "mid-range", "three-range")}
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     a.add_argument("--window", help="part of the window title")
@@ -115,8 +121,12 @@ def main():
                         f"   Lost {stats['lost']}   M: missed {len(missed)}")
                 cv2.rectangle(img, (15, 10), (1255, 49), overlay.DARK, -1)
                 overlay.text(img, line, (25, 37), .57)
+                bands = range_report(live.eng.shots)
+                detail = "   ".join(f"{name.upper()} {b['calls']}/{b['tracked']}"
+                                    for name, b in bands.items())
+                overlay.text(img, "Locked / detected    " + detail, (25, 76), .53)
                 if s and s.dist < THREE:
-                    overlay.text(img, "Experimental close-range estimate", (24, 525), .55)
+                    overlay.text(img, "Experimental two-point estimate", (24, 525), .55)
             else:
                 stats = tally(live.eng.shots)
                 line = f"WATCHING {live.count['done']}   " + "{calls}/{tracked} called    Auto agreement {matched}/{read}".format(**stats)
@@ -152,7 +162,7 @@ def main():
         with open(a.log, "w") as f:
             json.dump(dict(pictures=n, source="replay" if a.video else "screen",
                            v7=a.v7, unconfirmed_release_times=candidates, marked_misses=missed, all_ranges=tally(live.eng.shots, True),
-                           three_range=tally(live.eng.shots), behind=float(np.median(lag)), worst=float(np.quantile(lag, 0.99)), shots=rows), f, indent=1)
+                           by_range=range_report(live.eng.shots), three_range=tally(live.eng.shots), behind=float(np.median(lag)), worst=float(np.quantile(lag, 0.99)), shots=rows), f, indent=1)
 
 
 if __name__ == "__main__":
