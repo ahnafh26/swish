@@ -23,6 +23,9 @@ NEAR = 0.06     # the same when the hands were seen letting go
 THREE = 5.9     # metres, feet nearer than this are not taken for a three
 LAST = 0.3      # seconds before the rim when a shot is locked whatever the chance
 
+SPOTS = 30      # camera solves remembered over cuts, the camera does not move in a game
+MID = 12.73     # metres from a rim to half court
+
 LINE = -0.734, -0.474    # log odds of a three at 7.5 m, and per metre further out
 
 
@@ -69,6 +72,7 @@ class Engine:
         self.result = result
         self.spot = spot                 # sees the hands let go, needs joints
         self.shots, self.hints = [], []
+        self.spots = deque(maxlen=SPOTS)        # where this game's camera was found to be
         self.clear()
 
     @classmethod
@@ -175,7 +179,7 @@ class Engine:
                 and ((e["hoop"][0] + e["hoop"][2]) / 2 < cam.CX) == (side == "left")]
         keys = [e for e in keys if len(self._obs(e, side)[0]) >= 30]
         if len(keys) < 3:
-            return False
+            return self._known_spot(side, now)
         pick = keys if len(keys) <= 9 else [keys[i] for i in np.linspace(0, len(keys) - 1, 9).astype(int)]
         C, roll, poses, err = cam.solve_clip([self._obs(e, side) for e in pick], side)
         odd = np.abs(poses[:, 2] - np.median(poses[:, 2])) > 0.6
@@ -186,14 +190,39 @@ class Engine:
             pick = [e for e, o in zip(pick, odd) if not o]
             C, roll, poses, err = cam.solve_clip([self._obs(e, side) for e in pick], side)
         if err > 3 or np.abs((C - cam.start(side)) / [5, 16, 7]).max() > 1:
+            return self._known_spot(side, now)
+        self.spots.append((side, C, roll))
+        self._use_view(side, C, roll, pick, poses, now)
+        return True
+
+    def _known_spot(self, side, now):
+        """Too little court in the picture to find the camera, but it stands where it
+        stood for the shots before. Then only its direction is left to find."""
+        if len(self.spots) < 3:
             return False
+        spots = np.array([[*(C if s == side else [2 * MID - C[0], -C[1], C[2]]), roll] for s, C, roll in self.spots])
+        C, roll = np.median(spots[:, :3], 0), float(np.median(spots[:, 3]))
+        keys = [e for e in self.h if now - e["t"] < 8 and e["f"].lines is not None and e["f"].lines[3] == side
+                and len(self._obs(e, side)[0]) >= 30]
+        pick, poses, errs = [], [], []
+        for e in keys if len(keys) <= 9 else [keys[i] for i in np.linspace(0, len(keys) - 1, 9).astype(int)]:
+            X, U, D, w = o = self._obs(e, side)
+            p = cam.solve_pose(C, roll, *o, cam._first_pose(C, *o))
+            err = np.median(np.abs(((cam.project(np.repeat(p[None], len(X), 0), C, roll, X) - U) * D).sum(1)))
+            if err < 5:
+                pick, poses, errs = pick + [e], poses + [p], errs + [err]
+        if not pick or np.median(errs) > 4:
+            return False
+        self._use_view(side, C, roll, pick, poses, now)
+        return True
+
+    def _use_view(self, side, C, roll, pick, poses, now):
         self.view, self.view_t = (side, C, roll), now
         for e in self.h:
             e["pose"] = e["q"] = None
         for e, p in zip(pick, poses):
             e["pose"] = p
         self._chain(pick[0])
-        return True
 
     def _chain(self, first):
         """Relative poses through background motion, from `first` onwards."""

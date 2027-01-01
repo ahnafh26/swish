@@ -97,3 +97,19 @@ def test_never_looks_ahead():
     n = len(b.shots[0].log)
     assert n > 5
     assert [r["p"] for r in a.shots[0].log[:n]] == [r["p"] for r in b.shots[0].log]
+
+
+def test_remembers_where_the_camera_stands():
+    fr, t0, _ = broadcast("right")
+    court = [f.lines for f in fr if f.lines is not None]
+    for f in fr:                    # the floor is readable only once, too little to find the camera
+        f.lines = None
+    fr[70].lines = court[0]
+    blind, knows = Engine(sims=50), Engine(sims=50)
+    knows.spots.extend([("left", np.array([12.0, -30.0, 10.0]), 0.0)] * 2)      # the same place seen from the other rim
+    knows.spots.append(("right", np.array([2 * 12.73 - 12.0, 30.0, 10.0]), 0.0))
+    for f in fr:
+        blind.feed(f)
+        knows.feed(f)
+    assert not blind.shots
+    assert len(knows.shots) == 1 and abs(knows.shots[0].release - t0) < 0.15
