@@ -77,6 +77,9 @@ reading the result were made while looking at them. The probability model never 
 | Stephen Curry v Oklahoma City, 2016 | not found | not found | in |
 | Russell Westbrook miss | not found | not found | out |
 
+With `--twos` Kawhi's shot reads OUT (47%) at first and is locked IN (58%) 0.28 s before the rim. That is a shot
+it was not trained for, so take it as a nice result and not as proof.
+
 Curry's shot is missed because the hoop is out of the picture when he lets go.
 
 ## How it works
@@ -93,7 +96,8 @@ Curry's shot is missed because the hoop is out of the picture when he lets go.
 
 - Made for the normal sideline camera at 720p or better. Replays, close-ups and phone videos are skipped.
 - The hoop has to be in the picture around the release.
-- Threes only. Nearer shots are followed but not called, it was bad at them. Long twos sometimes pass for threes.
+- Threes only. Nearer shots are followed but not called: on 47 twos it was right 60% of the time,
+  worse than always saying IN. `call.py --twos` calls them anyway. Long twos sometimes pass for threes.
 - It misses about one three in ten, mostly when a defender hides the release.
 - The first alert fires about once a minute with no shot behind it. It goes away and never becomes a call.
 

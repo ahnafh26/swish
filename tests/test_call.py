@@ -36,3 +36,4 @@ def test_can_wait_for_ever():
 
 def test_twos_are_not_called():
     assert not calls([0.5, 0.9, 0.9], dist=4.5)
+    assert calls([0.5, 0.9, 0.9], dist=4.5, twos=True)["lock"]["call"] == "IN"

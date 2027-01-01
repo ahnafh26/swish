@@ -41,6 +41,7 @@ def main():
     a.add_argument("--end")
     a.add_argument("--out")
     a.add_argument("--sure", default="80", choices=["70", "80", "90"], help="how sure to be before locking the call early")
+    a.add_argument("--twos", action="store_true", help="call two-pointers too. Not trained for them, and not good at them")
     a.add_argument("--cpu", action="store_true", help="run without an NVIDIA GPU (slow)")
     a = a.parse_args()
     src = Path(a.video)
@@ -49,7 +50,7 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     fps = cv2.VideoCapture(str(src)).get(cv2.CAP_PROP_FPS) or 30.0
 
-    eyes, eng = Eyes(device="cpu" if a.cpu else 0, joints=True), Engine.load(a.sure)
+    eyes, eng = Eyes(device="cpu" if a.cpu else 0, joints=True), Engine.load(a.sure, a.twos)
     raw = out.with_suffix(".raw.mp4")
     vw = cv2.VideoWriter(str(raw), cv2.VideoWriter_fourcc(*"mp4v"), fps, (W, H))
     held = held_t = shown = hint = None

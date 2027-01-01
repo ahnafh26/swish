@@ -52,21 +52,22 @@ class Shot:
 
 
 class Engine:
-    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None, last=LAST):
+    def __init__(self, prior=None, model=None, sims=300, bar=(0.3, 0.7), result=None, spot=None, last=LAST, twos=False):
         """bar: lock OUT below the first number and IN above the second.
         last: seconds before the rim by which every shot is locked, None for never."""
         self.prior, self.model, self.sims = prior or Prior(), model, sims
-        self.bar, self.last = bar, last
+        self.bar, self.last, self.twos = bar, last, twos
         self.result = result
         self.spot = spot                 # sees the hands let go, needs joints
         self.shots, self.hints = [], []
         self.clear()
 
     @classmethod
-    def load(cls, sure="80"):
-        """The trained engine. sure: how strict to be with calls, see Model.bars."""
+    def load(cls, sure="80", twos=False):
+        """The trained engine. sure: how strict to be with calls, see Model.bars.
+        twos: call nearer shots too, which the model never learned."""
         m = Model.load()
-        return cls(model=m, bar=m.bars[sure], result=result.Result.load(), spot=Release.load())
+        return cls(model=m, bar=m.bars[sure], result=result.Result.load(), spot=Release.load(), twos=twos)
 
     def clear(self):
         self.h = deque(maxlen=420)       # recent frames of this camera shot
@@ -594,7 +595,7 @@ class Engine:
     def _call(self, s, row):
         """IN or OUT on every reading. The first is kept as the release call, and the
         call is locked for good once it is sure or the ball is nearly there."""
-        if s.dist < THREE:          # the model only knows threes
+        if s.dist < THREE and not self.twos:          # the model only knows threes
             return
         lo, hi = self.bar
         sure = row["p"] >= hi or row["p"] <= lo
