@@ -41,6 +41,10 @@ def look(eyes, path):
 
 
 def done(eyes, batch):
+    if eyes.pose:
+        for t, img in batch:
+            yield eyes.look(img, t, *eyes.see(img))
+        return
     for (t, img), boxes in zip(batch, eyes.spot([i for _, i in batch])):
         yield eyes.look(img, t, boxes)
 
@@ -67,6 +71,7 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("splits", nargs="+")
     a.add_argument("--part", default="0/1")
+    a.add_argument("--joints", action="store_true", help="everyone's joints too, as call.py does")
     a = a.parse_args()
     k, n = map(int, a.part.split("/"))
     cv2.setNumThreads(2)
@@ -76,7 +81,7 @@ if __name__ == "__main__":
             count[r["game"]] = count.get(r["game"], 0) + 1
             todo.append((count[r["game"]], r["path"]))
     todo = [p for _, p in sorted(todo)][k::n]      # a few from every game first
-    eyes, t0, frames_done, i = Eyes(), time.time(), 0, 0
+    eyes, t0, frames_done, i = Eyes(joints=a.joints), time.time(), 0, 0
     for p in todo:
         src, out = ROOT / "clips/bard" / p, (OUT / p).with_suffix(".pkl")
         while not src.exists() and (ROOT / "clips/bard").exists() and time.time() - t0 < 3600:

@@ -76,3 +76,12 @@ blurred to tell. Over all training shots the alert fires at all on about 90%.
 - Two-pointers: 10 in 80 clips were placed beyond 22 feet. Long twos and the odd wrong shooter.
 - The first alert, from the hands alone, fired 43 times with no shot behind it, a bit more than once a minute.
   It goes away by itself after half a second and never turns into a call.
+
+## Live, a whole game video
+
+76ers at Suns, 30 December 2026, the 16-minute highlight video played at normal speed on the laptop. Never used
+for anything before. 26,187 pictures, 3.6% skipped, 75 ms behind the picture (median), 0.6 s at the worst 1%.
+
+36 threes followed, none lost. The result could be read on 32: the locked call was right on 23 (72%). Highlights
+show mostly makes, 23 of these 32, so always saying IN would have been right just as often. This is a test of speed and
+of running unattended, the blind test is the one for accuracy.

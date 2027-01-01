@@ -1,6 +1,6 @@
 """Score the frozen model on games it has never seen.
 
-    python scripts/cache_vision.py blind
+    python scripts/cache_vision.py blind --joints
     python scripts/replay.py blind
     python scripts/blind_test.py            -> docs/blind_test_2.csv
 
