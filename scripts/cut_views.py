@@ -102,7 +102,7 @@ def one(r):
 if __name__ == "__main__":
     todo = [r for k in sys.argv[1:] for r in pickle.load(open(ROOT / f"data/shots_{k}.pkl", "rb")) if r.get("release") is not None]
     t0, good = time.time(), 0
-    with ProcessPoolExecutor(5) as ex:
+    with ProcessPoolExecutor(3) as ex:
         for i, ok in enumerate(ex.map(one, todo, chunksize=4), 1):
             good += ok
             if i % 200 == 0:

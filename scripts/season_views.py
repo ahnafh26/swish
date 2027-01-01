@@ -119,6 +119,8 @@ def one(path, ts, imgs, ball, pose):
 if __name__ == "__main__":
     cv2.setNumThreads(2)
     todo = [r["path"] for r in csv.DictReader(open(ROOT / "data/season.csv", encoding="utf8")) if r["split"] in sys.argv[1:]]
+    if "back" in sys.argv:              # a second worker from the other end
+        todo = todo[::-1]
     log = ROOT / "data/season_views.csv"
     done = {line.split(",")[0] for line in open(log)} if log.exists() else set()
     ball, pose = Net(ROOT / "models/ball.pt", conf=0.08), Net(ROOT / "models/pose.pt", conf=0.15)
@@ -136,8 +138,12 @@ if __name__ == "__main__":
             for i, p in enumerate(here):
                 ts, im = jobs[i].result()
                 jobs[i] = None
+                other = p in {line.split(",")[0] for line in open(log)}
                 if i + AHEAD < len(here):
                     jobs.append(ex.submit(quick, ROOT / "clips/bard" / here[i + AHEAD]))
+                if other:
+                    done.add(p)
+                    continue
                 try:
                     got = one(p, ts, im, ball, pose)
                 except Exception as e:      # noqa: BLE001
