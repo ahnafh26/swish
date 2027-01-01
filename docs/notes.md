@@ -231,3 +231,27 @@ and can favor it. Scorable references numbered 595, 591 and 575. Actual outcomes
 scored on all 600. Combined raw simulation accuracy was 61.7%, 61.3% and 61.0%,
 against 61.8% always OUT. These are early-flight development checks only.
 No live changes.
+
+## Synthetic transfer
+
+Run scripts/v3_sim_transfer.py with and without --jitter. Each run generates
+24,000 training shots and the same 4,000 independent synthetic tests. Inputs are
+projected tracks with noise sampled from blurred JPEG ball patches, not full videos.
+A multi-output network estimates velocity, angle, landing errors and make score.
+Jitter adds approximate time, position and camera errors during training only.
+
+Real scoring uses the same 1,944 of 3,198 development shots from 60 games with
+complete 30 Hz tracks through 400 ms. Selection and release localization are
+offline. The one-frame release input has no pre-release motion or shooter pose.
+It cannot directly observe velocity. These results do not bound all video models.
+
+| Time | Synthetic AUC | TV AUC | TV AUC with jitter training |
+|---|---:|---:|---:|
+| Release | .503 | .487 | .507 |
+| 100 ms | .552 | .508 | .504 |
+| 200 ms | .667 | .514 | .509 |
+| 400 ms | .745 | .541 | .529 |
+
+Both release models called every real attempt OUT (57.82%). At 400 ms
+standard training scored 72.1% on simulations (70.3% always OUT), 56.89% on
+TV. Jitter training scored 57.56% on TV. No live changes or blind evaluation.
