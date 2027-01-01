@@ -43,3 +43,15 @@ def test_teacher_rejects_game_overlap(monkeypatch):
     from v3_distill import teach
     with pytest.raises(AssertionError):
         teach(None,None,np.array(["same","same"]),[0],[1])
+
+
+def test_displacement_ignores_future(monkeypatch):
+    import numpy as np
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from v3_displacement import displacement
+    z = dict(release=1., t=np.array([1-2/30,1.,1.001]), ball_frame=np.arange(3),
+             ball=np.array([[0,30,10,40,.8,0],[0,10,10,20,.3,0],[0,0,10,10,1,0]]))
+    assert displacement(z) == 20
+    z["ball"][1,4] = 0
+    assert np.isnan(displacement(z))
