@@ -118,3 +118,24 @@ doubling adds about 0.01 at best. At that pace 100,000 clips would end near 0.56
 Limits of this test: the release was found by a program (93% within 0.1 s on shots with a known time), about 15% of
 the new clips were skipped, and of 12 new ones checked by eye one showed a defender instead of the shooter.
 The transformer was used as it came, not trained on shots.
+
+## V3 paired source-rate experiment
+
+Run scripts/v3_source.py, scripts/v3_native.py, scripts/v3_compare.py and scripts/v3_transfer.py in order.
+All 60 sampled sources measured 60 fps with no strong alternating duplicate pattern.
+2,753 of 2,778 season clips had an eligible ball anchor and complete timing.
+The 160 px grayscale crops use a fixed center near estimated release. The two CNNs
+see the same 267 ms interval, 9 or 17 frames. The pretrained R(2+1)D model
+uses 17 frames resized to 112 px, with only its final residual block and head trained.
+Five game folds, one run each. Always OUT gets 62.66%.
+
+| Model | Balanced training AUC | Adjusted accuracy | Adjusted IN calls | Make recall |
+|---|---:|---:|---:|---:|
+| CNN 30 fps | .524 | 62.66% | 0 | 0% |
+| CNN 60 fps | .523 | 62.66% | 0 | 0% |
+| Pretrained 60 fps | .499 | 56.67% | 647 | 23.44% |
+
+Adjustment subtracts the training log class weight. These are development results.
+The offline anchor time comes from a detector that uses later frames to locate
+the attempt. No pixels after that estimate enter the crop, but the estimate can
+miss true separation. This does not validate live release timing. No model promoted.
