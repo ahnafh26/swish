@@ -51,6 +51,7 @@ def main():
     y = np.array([r["make"] for r in keep], dtype=np.float32)
     f = folds(games)
     pred = np.zeros(len(y))
+    balanced = np.zeros(len(y))
     rng = np.random.default_rng(42)
     for k in range(5):
         train, test = np.flatnonzero(f != k), np.flatnonzero(f == k)
@@ -78,10 +79,15 @@ def main():
                 pred[q] = net(batch).flatten().cpu().numpy()
         print("finished fold", k, flush=True)
         # Undo training class weighting for the natural-prior estimate.
+        balanced[test] = pred[test]
         pred[test] -= np.log(weight.item())
     print("skipped", len(rs)-len(keep), "peak MiB", torch.cuda.max_memory_allocated()/2**20)
-    print(json.dumps(metrics(y, torch.tensor(pred).sigmoid().numpy()), indent=2))
+    for name, logits in (("balanced", balanced), ("natural", pred)):
+        print(name, json.dumps(metrics(y, torch.tensor(logits).sigmoid().numpy()), indent=2))
+    np.savez("data/v3_dense.npz", clip=[r["path"] for r in keep], fold=f,
+             made=y, balanced_logits=balanced, adjusted_logits=pred)
 
 
 if __name__ == "__main__":
     main()
+
