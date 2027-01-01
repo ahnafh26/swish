@@ -25,12 +25,17 @@ def noise_bank(seed, n=2000):
     return np.array(errors)
 
 
-def generate(rng,n,t,bank):
+def generate(rng,n,t,bank,jitter=False):
     a = np.column_stack([rng.uniform(6.5,9.5,n),rng.normal(2.65,.15,n),
                          rng.uniform(-1.55,1.55,n),rng.normal(49,4,n),
                          rng.normal(0,.22,n),rng.normal(0,.105,n)])
     p,v = launch(a)
     xyz = ph.flight(p,v,t)
+    if jitter:
+        # Approximate uncertainty of a release timestamp on a 30 Hz track.
+        dt = rng.normal(.015,.034,(n,1,1)).clip(-.08,.08)
+        xyz += dt*np.gradient(xyz,t,axis=1)
+        xyz[:,:,2] -= 4.905*dt[:,:,0]**2
     C = rng.uniform([8,20,6],[17,40,16],(n,3))
     C[:,1] *= rng.choice([-1,1],n)
     look = p*.5-C
@@ -44,5 +49,10 @@ def generate(rng,n,t,bank):
     uv += rng.choice(bank,(n,len(t)))+rng.normal(0,.8,uv.shape)
     ref = p.copy()
     ref[:,:2] += rng.normal(0,.25,(n,2))
+    if jitter:
+        ref[:,:2] += rng.normal(0,.22,(n,2))
+        uv += rng.normal(0,1.2,uv.shape)
+        pose[:,:,:2] += rng.normal(0,.002,(n,1,2))
     ref[:,2] = 2.65
     return ref,C,pose,uv,a,v,ph.simulate(p,v)["made"].astype(int)
+

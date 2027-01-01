@@ -42,10 +42,10 @@ def design(x,k):
     return np.column_stack([x[0],x[1][:,:k].reshape(len(x[0]),-1)])
 
 
-def main():
+def main(jitter=False):
     n = 24000
-    rng = np.random.default_rng(432)
-    batches = [generate(rng,count,T,noise_bank(seed)) for count,seed in [(n,31),(4000,90)]]
+
+    batches = [generate(np.random.default_rng(432 if count==n else 433),count,T,noise_bank(seed),jitter=jitter and count==n) for count,seed in [(n,31),(4000,90)]]
     ref,C,pose,uv,a,v,y = [np.concatenate(z) for z in zip(*batches)]
     sim = features(ref,C,pose,uv,np.zeros(len(ref)))
     realx,truth,rs = real()
@@ -65,12 +65,17 @@ def main():
                 print("MAE",abs(q[:,:-1]-goals[n:,:-1]).mean(0))
             else:
                 saved[f"frame{k}"] = q
-    np.savez(ROOT/"data/v3_transfer_physics.npz",**saved,y=truth,
+    tag = "_jitter" if jitter else ""
+    np.savez(ROOT/f"data/v3_transfer_physics{tag}.npz",**saved,y=truth,
              clip=[r["path"] for r in rs],games=[r["game"] for r in rs])
 
 
 if __name__=="__main__":
     with threadpool_limits(limits=2):
-        main()
+        import argparse
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--jitter",action="store_true")
+        main(parser.parse_args().jitter)
+
 
 
