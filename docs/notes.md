@@ -319,3 +319,26 @@ frames ending at estimated release. One run, identical game splits. Video alone
 identified one of 143 makes. Ranking by absolute distance from .5, the top 136 and
 226 predictions were all OUT, with 86 and 150 correct respectively.
 This is an offline pilot using estimated release times. No live update.
+
+## V4 offline ensemble
+
+From the existing motion, blur, form, matched tracking and transformer caches run
+scripts/v4_inputs.py, v4_physics.py, v4.py, v4_benchmark.py and v4_demo.py in order
+(all under scripts). Local artifacts are under data/v4 and out/swish_v4.mp4.
+The physics head learns fitted BARD offsets from release embeddings. Game Pulse
+targets train auxiliary predictions. Shooter identity is supplied by clip metadata.
+The player history uses training games and is not a chronological backtest.
+Inputs include offline release and shooter localization. This model is not wired
+into live.py. Outer five game folds and inner four game folds isolate training.
+
+At 0.5, 1,722 of 2,753 correct across 85 games vs 1,725 always OUT. 3 correct
+IN calls of 9, balanced accuracy 49.97%. At the training make rate threshold,
+1,372 correct and 494 correct IN calls of 1,341. Dropping any one meta input
+gave 1,720 to 1,723 correct. No promotion. The local pickle is the all-data
+refit. The video uses held-out predictions, seed 42, six random examples then
+two selected IN examples. Scores were reproduced exactly in a second fit.
+
+On the RTX 3050, three prepared views through MViT and fusion took 163 ms median
+and 170 ms p95 over 30 warm trials. Cached fusion alone took about 2.6 ms.
+The demo schedules a fixed ten-frame delay at 60 fps. It excludes detection,
+tracking, extraction, blur and pose processing and is not a live latency test.
