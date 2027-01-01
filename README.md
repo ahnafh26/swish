@@ -183,3 +183,20 @@ shots V7 locked 379 (38.1%), correct on 330 (87.1%). IN was 69/88 and OUT was
 engine actually locked 957 (686 correct) in this replay. This analysis omits
 unlocked calls without substituting the last available prediction. These are
 reused evaluation sets, so a fresh prospective test is still needed.
+
+### Jump-shot coverage audit
+
+The live HUD and session by_range field report locked and tracked attempts
+separately for estimated distances below 3 m, 3 to under 5.9 m, and 5.9 m or more.
+These bands are estimates. A layup cannot be identified reliably by distance
+alone. Keep short tracks for review so a mislocated jumper is never silently
+removed from the log.
+
+Run python scripts/recovery.py and repeat with --long to test backtracking
+across up to 0.6 s of lost flight instead of 0.4 s. Requires local cached
+detections and poses. On the 126 previously excluded clips, the default
+produced first reads in 83 clips and locks in 77. The longer search produced
+first reads in 83 and locks in 80. Output rows increased from 135 to 138
+including placeholders for clips without a track. Multiple tracks can be
+different plays or duplicates. Do not credit a recovered shot until its release
+is matched to the labeled attempt. The longer search remains experimental.

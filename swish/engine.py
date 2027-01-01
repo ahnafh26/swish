@@ -464,6 +464,8 @@ class Engine:
         b = e["f"].boxes
         return b[(b[:, 5] == PLAYER) & (b[:, 4] > 0.3)]
 
+    back_times = (0.1, 0.2, 0.3, 0.4)
+
     def _late_shot(self, e, run):
         """The release itself was missed: find who and when explains it best."""
         if any(self.h[k]["q"] is None for k in run):
@@ -471,7 +473,7 @@ class Engine:
         for g in self.h:
             self._key(g)
         best = (np.inf,)
-        for back in (0.1, 0.2, 0.3, 0.4):
+        for back in self.back_times:
             for _, feet, box in self._shooters(run[0], 0.9 + 4 * back):
                 cost = self._try_shot(e, run, back, feet, box, dry=True)
                 if cost and cost < best[0]:
