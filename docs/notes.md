@@ -303,3 +303,19 @@ at the first sample above 9 feet and peak observed height over five samples
 spaced 200 ms apart. Release video alone at inference. The paired student got
 502/804 (62.4%), 42 IN calls, AUC .484. Direct video and always OUT both got
 514/804 (63.9%). No change to live predictions. No reserved games scored.
+
+## Release streaks and player-specific temporal attention
+
+Run scripts/v3_blur.py, scripts/v3_blur_eval.py and scripts/v3_player.py.
+8,000 simulated crops for training and 1,000 for evaluation. Length MAE 2.15 px,
+correlation .728. Unknown shutter duration precludes absolute speed measurement.
+Real streak lengths have no ground truth here. On 2,753 native crops the blur-only
+classifier scored 62.4% versus 62.7% always OUT. Its most confident 30% were all OUT.
+
+Derrick White had the most eligible windows (452 attempts, 66 games). Five folds
+by game. The small CNN and temporal transformer trained from scratch on 17 native
+frames ending at estimated release. One run, identical game splits. Video alone
+308 correct, blur alone 306, combined 305 and always OUT 309. The combined model
+identified one of 143 makes. Ranking by absolute distance from .5, the top 136 and
+226 predictions were all OUT, with 86 and 150 correct respectively.
+This is an offline pilot using estimated release times. No live update.

@@ -126,3 +126,13 @@ def test_pulse_pair_requires_clock_location_and_unique_rise(monkeypatch):
     assert match(a,1,310,-2,22) is None
     assert match(a,1,300,12,22) is None
     assert match(np.vstack([a,a]),1,300,-2,22) is None
+
+
+def test_synthetic_streak_encoding(monkeypatch):
+    import numpy as np
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from v3_blur import render
+    images,labels = render(np.random.default_rng(4),8)
+    assert images.shape == (8,40,40)
+    np.testing.assert_allclose(np.linalg.norm(labels[:,1:],axis=1),labels[:,0],rtol=1e-6)
