@@ -342,3 +342,26 @@ On the RTX 3050, three prepared views through MViT and fusion took 163 ms median
 and 170 ms p95 over 30 warm trials. Cached fusion alone took about 2.6 ms.
 The demo schedules a fixed ten-frame delay at 60 fps. It excludes detection,
 tracking, extraction, blur and pose processing and is not a live latency test.
+
+## V5 offline specialists and reconstruction
+
+With V4 caches available, run scripts/v5_quality.py, scripts/v5_recover.py,
+scripts/v5.py and scripts/v5_gate.py in order. Local artifacts under data/v5
+include recover.pt, model.pkl and game-held-out oof.npz. No live replacement.
+
+The quality score combines ball size, confidence, detection count, sharpness
+and contrast. Horizontal rim separation in ball widths groups projected views,
+with a fallback for unseen groups. This is a proxy for perspective. Five frames
+ending at estimated release feed a small mask and motion network. Its synthetic
+generator projects 3D launches with a simplified pre-release acceleration ramp,
+rotating seam and shutter blur. It does not simulate articulated hands.
+12,000 training examples and 1,000 synthetic holdouts gave mean absolute center
+errors of 0.49 and 0.64 pixels. Across 2,370 real detector pairs the correlations
+with apparent motion were .44 horizontally and .18 vertically. Detector motion
+is an imperfect proxy for velocity.
+
+Same 2,753 development shots and nested folds as V4. V5 got 1,716 correct,
+including 3 of 15 IN calls. V4 got 1,722 and always OUT got 1,725. The 826
+highest confidence calls were all OUT (526 correct). The per-shot gate at
+quality >= .7 and confidence >= .8 passed just one prediction through. This
+does not support a selective accuracy claim. The blind draw remains unused.
