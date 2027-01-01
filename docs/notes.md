@@ -156,3 +156,17 @@ On 3,198 development shots the flight teacher reached 71.0% accuracy (AUC .783).
 Hard, half-soft and all-soft students reached 58.7%, 58.9% and 59.0% (AUC .492,
 .498 and .506). The last predicted OUT on every shot, tying the baseline.
 These are separate data from the season timing check. No live changes or new blind draw.
+
+## Native contact audit
+
+scripts/v3_contact.py draws 24 season crops with seed 773 and shows 11 frames
+centered on the last native student frame. See contact_audit.csv for visual estimates
+made without outcomes. A first clear gap was visible in 15 windows, median +2 frames
+(33 ms). Four were ambiguous, two still appeared held and three missed the shot.
+Visible daylight can lag physical release. These labels cannot establish fingertip timing.
+
+scripts/v3_rise.py retained 5/15 clear windows with local optical flow.
+scripts/v3_displacement.py retained 14/15 using detected ball rise and excluded
+all three off-target crops. This small exploratory check needs independent validation.
+On the 2,127 of 2,753 retained shots, the existing balanced 60 fps model scored
+49.9% versus 62.1% always OUT, AUC .529. No retraining or live changes.
