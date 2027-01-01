@@ -144,3 +144,29 @@ The label sets for the detector and the court model have to be downloaded separa
 - Detectors: [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO11, AGPL-3.0
 
 No game footage is stored in this repository.
+
+## V7 watch mode
+
+On Windows, open a game on the primary display and double-click Watch-Swish.cmd.
+Select just the video and press Enter. Keep the Swish window outside the video.
+Press Q in Swish to finish and write out/watch-YYYYMMDD-HHMMSS.json.
+For a second monitor use python live.py --v7 --monitor 2 --log out/game.json.
+For a replay use python live.py --v7 --video game.mp4 --log out/replay.json.
+Use a readable sideline broadcast at 720p or higher. Protected players may show black.
+
+V7 uses the existing three-point model. It waits for two fresh observations within
+100 ms, both at least 0.70 for IN or both at most 0.20 for OUT. It passes below
+150 ms estimated flight remaining or when processing leaves less than 50 ms.
+The estimate excludes display latency and can be wrong. The locked probability
+stays fixed. Auto agreement counts matches with the net reader, which can make
+errors. Check against independently labeled attempts before reporting accuracy.
+Range tags are distance estimates. They cannot identify free throws, dunks or
+the exact three-point line. For experimental shorter calls use live.py --twos
+separately. Those scores come from a model trained on threes.
+
+Run python scripts/v7.py with the local blind and season caches. On 995 eligible
+shots V7 locked 379 (38.1%), correct on 330 (87.1%). IN was 69/88 and OUT was
+261/291. Median estimated lead was 0.483 s before processing. The standard
+engine actually locked 957 (686 correct) in this replay. This analysis omits
+unlocked calls without substituting the last available prediction. These are
+reused evaluation sets, so a fresh prospective test is still needed.
