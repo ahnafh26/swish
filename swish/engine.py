@@ -296,7 +296,7 @@ class Engine:
         if self.view is None or self.view[0] != self._side() or e["t"] - self.view_t > 2.5:
             if not self._solve_view():
                 self.view = None
-        dist = None
+        dist = stand = None
         if self.view:
             self._catch_up()
             k = len(self.h) - 1
@@ -304,8 +304,9 @@ class Engine:
             if es:
                 for g in self.h:
                     self._key(g)
-                dist = float(np.hypot(*self._stand(es, feet)))
-        self.hint = dict(t=e["t"], dist=dist, p=usual(dist), box=self.spot.owner)
+                stand = self._stand(es, feet)
+                dist = float(np.hypot(*stand))
+        self.hint = dict(t=e["t"], dist=dist, p=usual(dist), box=self.spot.owner, feet=stand)
         self.hints.append(self.hint)
 
     def _look_for_release(self, e):
@@ -474,10 +475,19 @@ class Engine:
         for g in self.h:
             self._key(g)
         if feet is None:
-            near = self._shooters(run[0])
-            if not near:
+            near, h = self._shooters(run[0])[:1], self.hint
+            if h and (h["feet"] is None or abs(self.h[run[0]]["t"] - h["t"]) > 0.25):
+                h = None
+            if near:
+                far, feet, box = near[0]
+            # a defender can stand nearer to the ball. If this one's hands were never on
+            # it, try the player who was seen letting go
+            if h and (not near or far > 0.35 and np.hypot(*(feet - h["feet"])) > 0.5
+                      and (self._try_shot(e, run, back, h["feet"], h["box"], dry=True) or np.inf)
+                      < (self._try_shot(e, run, back, feet, box, dry=True) or np.inf)):
+                feet, box = h["feet"], h["box"]
+            if feet is None:
                 return False
-            feet, box = near[0][1:]
         dist = float(np.hypot(*feet))
         if not 2.0 < dist < 13.0:
             return False
