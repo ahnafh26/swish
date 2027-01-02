@@ -46,3 +46,22 @@ def test_moving_stance_monitors_direction(bridge, monkeypatch):
     assert np.allclose(engine._stand(entries, [close]*8 + [far]*4), close)
     assert np.allclose(engine._stand(entries, [far]*8 + [close]*4), close)
     assert np.allclose(engine._stand(entries, [[4., 0.]]*8 + [far]*4), far)
+
+
+def test_hand_origin_only_retries_rejected_recent_releases(bridge, monkeypatch):
+    from bridge_release import Engine, HandOrigin
+    from swish.engine import cam
+    engine = HandOrigin()
+    engine.h = [dict(t=0., q=True, ball=np.array([10., 12.])) for _ in range(4)]
+    engine.view = ("left", np.array([0., 0., 8.]), 0.)
+    engine.hint = dict(t=-.18, box=np.ones(4))
+    monkeypatch.setattr(engine, "rim_shift", lambda: np.zeros(2))
+    monkeypatch.setattr(engine, "_poses", lambda es: None)
+    monkeypatch.setattr(cam, "rays", lambda *args: np.array([[1., 0., -1.]]))
+    def fit(self, e, run, back, feet, box, dry=False):
+        return feet is not None and np.allclose(feet, [5.2, 0.])
+    monkeypatch.setattr(Engine, "_try_shot", fit)
+    assert not engine._try_shot({}, range(4))
+    engine.hint["t"] = 0.
+    assert engine._try_shot({}, range(4))
+    assert not engine._try_shot({}, range(4), dry=True)

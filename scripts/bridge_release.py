@@ -42,6 +42,29 @@ class Bridge(Engine):
             self._try_shot(e, run)
 
 
+class HandOrigin(Bridge):
+    """Try a hand-height origin when the normal foot-based fit is rejected."""
+    def _try_shot(self, e, run, back=0., feet=None, box=None, dry=False):
+        ok = super()._try_shot(e, run, back, feet, box, dry)
+        if ok or dry or back or feet is not None or len(run) < 4 or not self.hint:
+            return ok
+        first = self.h[run[0]]
+        if abs(first["t"]-self.hint["t"]) > .12 or any(self.h[k]["q"] is None for k in run):
+            return False
+        owner = self.hint["box"]
+        if owner is None:
+            return False
+        from swish.engine import cam, HAND
+        _, C, roll = self.view
+        ray = cam.rays(self._poses([first]), roll, (first["ball"][:2]-self.rim_shift())[None])[0]
+        if ray[2] >= -.02:
+            return False
+        origin = (C + ray * ((HAND-C[2])/ray[2]))[:2]
+        if not 2 < np.linalg.norm(origin) < 9:
+            return False
+        return super()._try_shot(e, run, 1e-9, origin, owner)
+
+
 class MovingShooter(Engine):
     """Shorten the stance history when a drive spans two different positions."""
     def _stand(self, es, feet):
@@ -70,7 +93,8 @@ def trial(x):
         return [bool(matched), "release" in calls, bool(lock),
                 bool(lock and (lock["call"] == "IN") == bool(x["make"])),
                 len(eng.shots)-bool(matched), bool(eng.hints), bool(eng.shots)]
-    return replay(Engine), replay(MovingShooter if "--drive" in sys.argv else Bridge)
+    cls = HandOrigin if "--hand" in sys.argv else MovingShooter if "--drive" in sys.argv else Bridge
+    return replay(Engine), replay(cls)
 
 
 if __name__ == "__main__":
@@ -78,7 +102,7 @@ if __name__ == "__main__":
         shots = pickle.load(f)
     missed = [x for x in shots if "calls" not in x]
     controls = np.random.default_rng(33).choice([x for x in shots if "calls" in x], 120, replace=False)
-    name = "drive" if "--drive" in sys.argv else "bridge"
+    name = "hand" if "--hand" in sys.argv else "drive" if "--drive" in sys.argv else "bridge"
     with ProcessPoolExecutor(5) as pool:
         for label, group in (("missed", missed), ("controls", controls)):
             pairs = np.array(list(pool.map(trial, group)))
