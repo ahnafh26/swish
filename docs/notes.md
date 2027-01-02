@@ -494,3 +494,51 @@ A proposed rule to reject every first-frame lock without a release hint
 would suppress 12 calls in this video, including correct calls according
 to the net reader, and would leave the lob error. Prefer a shadow test
 using direction and receiver motion with independent negative labels.
+
+### V8 past-only recognition checkpoint, January 2
+
+All experiments below use development clips. The detector receives frames in
+chronological order. Range matching uses the label only for scoring and
+takes the last track within 2.5 m. This can reward a misplaced detection
+of another play. The detector cannot see the label. Existing caches can
+stop early after a result. Do not infer continuous-game performance.
+
+On the 72 originally untracked clips, scripts/probe_release.py with fresh
+camera state reached a candidate shooter in 37 cases without fitting a
+track. Another 20 had neither a release hint nor a fit attempt. Twelve
+had a hint without reaching a camera view during the search, and three
+reached a view without a fit attempt. These are deepest stages, not causes.
+
+scripts/bridge_release.py retries after hand separation using four observed
+ball points over at least 120 ms, gaps up to 180 ms and motion toward the
+rim. --drive separately shortens the stance history on inward moves. It
+recovered only four first reads on the hard sample versus nine with the
+bridge, so it was dropped. --hand adds a retry from the ball ray at an
+assumed release height if the foot-based fit fails. No future sightings
+are inserted into either fit.
+
+Run scripts/bridge_full.py with and without --hand, then scripts/compare_bridge.py
+data/bridge_full.csv data/hand_full.csv. Counts for 1,544 clips across 65 games
+with camera memory follow.
+
+| Rule | Range matches | First | Locked | Correct | Tracks |
+|---|---:|---:|---:|---:|---:|
+| Production | 1406 | 1302 | 1290 | 911 | 1577 |
+| Bridge | 1415 | 1315 | 1303 | 928 | 1579 |
+| Bridge plus hand | 1417 | 1317 | 1305 | 931 | 1581 |
+
+The combined rule gained 17 first reads and lost two. Only two more clips
+had any track. The first-read gain was 0.97 points (paired game bootstrap
+95% interval 0.45 to 1.55), below the two-point gate. On 1,338 labels
+containing jump, correct locks rose from 800/1133 to 818/1147. No change
+ships. A numerical overflow warning occurred in the existing robust fit
+during replay. No clip exceptions were recorded.
+
+scripts/negative_bridge.py ran all three rules on the same 80 development
+clips (12.12 minutes). All gave identical per-clip counts, totaling 32 locks
+in 31 clips. Of these, 21 locks were on 47 foul clips and 11 on 33 turnover
+or steal clips. These labels do not settle whether a shot was visible.
+scripts/negative_review.py creates out/negative_review.csv. Next review
+the ten flagged turnover or steal clips first, mark pass versus release
+and examine whether receiver-directed motion can reject lobs without losing
+floaters. Keep the frozen two-point holdout out of this work.
