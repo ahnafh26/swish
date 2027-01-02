@@ -35,3 +35,14 @@ To use the same annotations against the complete video, add --start 98
 A lock withheld because the model judged it too late is counted separately
 from a lock actually reported after contact. Review events near boundaries
 manually because the interval filter uses the estimated release time.
+
+## Decoding before a timing test
+
+For constant-rate 16:9 clips where input lag builds up, run
+python scripts/prepare_replay.py INPUT.mp4 out/prepared.mp4 and use
+out/prepared.mp4 as the replay input. This requires FFmpeg with libx264.
+The script writes a large 720p video-only copy, retaining even frames from
+50/60 Hz footage. Keep ample free disk space. It rejects existing output
+paths and inconsistent nominal vs average rates. That check alone cannot
+guarantee a constant-rate source. This changes the image sampling and is a
+separate replay condition. It does not accelerate live screen capture.
