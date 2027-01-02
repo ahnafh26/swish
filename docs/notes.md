@@ -463,3 +463,34 @@ The raised-arm variant allows a ball near the top of a player box only within
 200 ms of a hand-release signal. It still rejects overlapping torsos.
 Run scripts/validate_arms.py for the larger chronological comparison. The
 enriched difficult group cannot estimate average live-game accuracy.
+
+### V8 replay timing audit
+
+See [scoring and fixture setup](game_scoring.md). The available Washington
+at Toronto video is 1,015 seconds of edited highlights, not a full game.
+The original 1080p AV1 run on this laptop accumulated 105.49 s median lag.
+It found 68 tracks and produced no calls. It shared CPU time with some
+annotation work. On a separate eight-second sample under load decoding and
+duplicate checks took 9.51 s for AV1 and 1.54 s for the prepared H.264 clip.
+
+For the full prepared 720p replay the app processed 29,678 frames, skipped
+538 and had 2 ms median input lag, 36 ms median total lag and 162 ms p95
+total lag. It found 80 tracks, 59 first reads and 58 locks. The net reader
+agreed on 28 of 43 automatically resolved locks. It reported 34 makes on
+those 43, so always IN would agree more often. This highlights selection
+bias and is not ground-truth accuracy. Codec, sampling and load all changed.
+
+Manual review of video seconds 98 to 129 found two made threes and one
+excluded dunk. In the prepared full replay both eligible shots got a first
+read. Washington locked IN 218 ms before the annotated rim time. Toronto's
+track was lost before lock. Two unmatched OUT calls occurred at 117.117 s
+(transition away from the basket) and 124.458 s (lob to the dunker).
+In the separately trimmed replay both shots locked, only one correctly,
+with one unmatched call. Preserve these as development failure cases.
+Timing uses app reporting and excludes display latency. Keep full history
+and replay speed fixed when comparing changes.
+
+A proposed rule to reject every first-frame lock without a release hint
+would suppress 12 calls in this video, including correct calls according
+to the net reader, and would leave the lob error. Prefer a shadow test
+using direction and receiver motion with independent negative labels.
