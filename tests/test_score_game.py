@@ -26,3 +26,20 @@ def test_late_duplicate_missed_and_unreported():
     assert c["first"] == 3 and c["first_right"] == 0
     with pytest.raises(ValueError):
         score(labels, {"shots":[]})
+
+
+def test_excluded_play_does_not_inflate_coverage():
+    labels = [dict(id="dunk", kind="dunk", eligible="0", release=2, rim=2.4, result="IN")]
+    log = dict(video_origin=100, shots=[dict(release=102, lock={"call":"IN"}, lock_reported=102.1)])
+    result = score(labels, log)
+    assert result["counts"]["excluded_locks"] == 1
+    assert result["counts"]["attempts"] == result["counts"]["right"] == 0
+
+
+def test_replay_clock_preserves_nonzero_start(monkeypatch):
+    from swish.live import playing
+    monkeypatch.setattr("swish.live.time.perf_counter", lambda: 100.)
+    monkeypatch.setattr("swish.live.time.sleep", lambda delay: None)
+    origin = []
+    frames = list(playing([(2., None), (3., None)], origin))
+    assert [t-origin[0] for t, _ in frames] == [2., 3.]
