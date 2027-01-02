@@ -76,13 +76,15 @@ if __name__ == "__main__":
     tell("model of threes", shots, i, was, old.bars["80"], y)
     games = np.unique(g)
     np.random.default_rng(0).shuffle(games)
-    best, pool = {}, ProcessPoolExecutor(4)
+    best, pool = {}, ProcessPoolExecutor(int(os.environ.get("SWISH_FOLD_WORKERS", "4")))
     for name, steps, anchor in (("held on tightly", 300, 0.1), ("held on", 400, 0.02), ("held on loosely", 600, 0.004)):
         p = np.zeros(len(X), "f4")
         test = [np.isin(g[i], games[k::FOLDS]) for k in range(FOLDS)]
         for te, q in zip(test, pool.map(fold, [(Z, y[i], w, te, steps, anchor) for te in test])):
             p[te] = q
         best[name] = p
+        np.savez_compressed(ROOT / ("data/twos_" + name.replace(" ", "_") + ".npz"),
+                            p=p, was=was, i=i, paths=[x["path"] for x in shots])
         level = {str(s): bars(p, y, i, s / 100) for s in (70, 80, 90)}
         tell(name, shots, i, p, level["80"], y)
         print("   bars", level)
