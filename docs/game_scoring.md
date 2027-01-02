@@ -18,3 +18,14 @@ timeline, maximizing matches before minimizing timing error. Period and shooter
 are for manual review. Count late and unreported locks against overall coverage.
 The reported timestamp is when the app consumes the call before printing.
 Actual monitor presentation latency remains unmeasured.
+
+## Washington at Toronto timing fixture
+
+Use docs/was_tor_98.csv only on the following 31-second excerpt, with zero
+at the first output frame. The original is a highlights edit. Do not infer
+season or game accuracy from two makes. Frame annotations are manual, with
+about one frame of uncertainty. The alley-oop dunk is excluded.
+
+    ffmpeg -ss 98 -i clips/games/gemiy0LiVR0.mp4 -t 31 -vf fps=30000/1001,scale=1280:720:flags=area -an -c:v libx264 -preset ultrafast -crf 0 out/was_tor_98.mp4
+    python live.py --video out/was_tor_98.mp4 --hide --log out/was_tor_98.json
+    python scripts/score_game.py docs/was_tor_98.csv out/was_tor_98.json
