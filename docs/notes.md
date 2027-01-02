@@ -389,3 +389,19 @@ and vertical motion MAE fell from 1.05/1.04 to 0.41/0.56 px per frame.
 Local ensemble and predictions are under data/v6. On the same 2,753 development
 shots the nested V6 model got 1,716 right (62.33%), same decisions as V5,
 15 IN calls with 3 correct. No blind evaluation or live replacement.
+
+## Looking for more accuracy in flight
+
+All scores are on development games left out of training, at the lock 0.3 s before the rim.
+
+- Pictures of the last 1.2 s before the lock, a square around the rim and the whole court, through two
+  networks that learned from human action videos (scripts/late_views.py, late_probe.py). On 2,720 threes they
+  were right 58.2% alone, the same as always OUT. Added to the flight model they gave 71.5 to 72.3%, against 72.6% without.
+  The networks were frozen, so one trained on basketball itself is not ruled out.
+- Averaging the last 2 to 8 readings: 72.4 to 71.2%, against 72.6% for the last one alone.
+- Locking at 0.15 s before the rim in place of 0.3 s: 73.3%.
+- More threes (scripts/more_data.py): a quarter of the games gave 71.9%, half 72.3%, all 72.5%. With 496 threes
+  from another season on top 72.4%. The flight model has learned what its inputs can tell.
+- A second opinion on where the shooter stands, from the ball as it leaves the hand. On 600 twos it took the locked
+  calls from 70.2 to 73.0%, on 500 threes from 69.1 to 67.6%. Kept for shots placed inside three range only. On clips
+  not used to choose that: twos 153 to 156 of 223, threes 641 of 913 to 644 of 915. A small gain.
