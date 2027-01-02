@@ -2,8 +2,9 @@
 import csv
 from concurrent.futures import ProcessPoolExecutor
 import pickle
+import sys
 
-from bridge_release import Bridge, ROOT
+from bridge_release import Bridge, HandOrigin, ROOT
 from replay_twos import cached, game
 
 
@@ -18,7 +19,7 @@ def report(x):
 
 
 def replay(rows):
-    return {x["path"]: report(x) for x in game(rows, Bridge)}
+    return {x["path"]: report(x) for x in game(rows, HandOrigin if "--hand" in sys.argv else Bridge)}
 
 
 if __name__ == "__main__":
@@ -34,7 +35,8 @@ if __name__ == "__main__":
         rows.append(dict(path=path, game=x["game"], kind=x["kind"], metres=x["metres"],
                          **{"old_"+k:v for k,v in report(x).items()},
                          **{"new_"+k:v for k,v in new[path].items()}))
-    with open(ROOT / "data/bridge_full.csv", "w", newline="") as f:
+    name = "hand" if "--hand" in sys.argv else "bridge"
+    with open(ROOT / f"data/{name}_full.csv", "w", newline="") as f:
         w = csv.DictWriter(f, rows[0].keys())
         w.writeheader()
         w.writerows(rows)
