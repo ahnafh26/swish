@@ -32,12 +32,20 @@ def match(truth, shots, tolerance=.25):
     return pairs
 
 
-def score(labels, log):
+def score(labels, log, start=0., duration=None):
     origin = log.get("video_origin")
     if origin is None or not math.isfinite(origin):
         raise ValueError("Need replay timing from a new live.py --video log")
+    if not math.isfinite(start) or start < 0 or (duration is not None and
+            (not math.isfinite(duration) or duration <= 0)):
+        raise ValueError("invalid annotated interval")
+    origin += start
     labels = sorted(labels, key=lambda x: float(x["release"]))
-    shots = sorted(log["shots"], key=lambda x: x["release"])
+    if len({x["id"] for x in labels}) != len(labels):
+        raise ValueError("duplicate annotation id")
+    shots = sorted((s for s in log["shots"] if s["release"] >= origin and
+                    (duration is None or s["release"] < origin+duration)),
+                   key=lambda x: x["release"])
     releases = [float(x["release"]) for x in labels]
     pairs = match(releases, [x["release"]-origin for x in shots])
     used = set(pairs.values())
@@ -48,6 +56,8 @@ def score(labels, log):
         release, rim = releases[i], float(a["rim"])
         if not (0 <= release < rim < math.inf) or a["result"] not in ("IN", "OUT"):
             raise ValueError(f"invalid annotation {a}")
+        if duration is not None and rim > duration:
+            raise ValueError("annotation outside scoring window")
         if a["eligible"] not in ("0", "1"):
             raise ValueError("eligible must be 0 or 1")
         s = shots[pairs[i]] if i in pairs else {}
@@ -57,6 +67,9 @@ def score(labels, log):
         stats["attempts"] += 1
         stats["tracks"] += int(bool(s))
         detail = dict(id=a["id"], kind=a["kind"], status="unmatched" if not s else "no_lock")
+        if s.get("late") and not s.get("lock"):
+            stats["suppressed_late"] += 1
+            detail["status"] = "suppressed_late"
         for key in ("first", "lock"):
             c, reported = s.get(key), s.get(key+"_reported")
             if not c:
@@ -89,6 +102,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("labels")
     parser.add_argument("log")
+    parser.add_argument("--start", type=float, default=0., help="video time corresponding to label time zero")
+    parser.add_argument("--duration", type=float, help="annotated seconds")
     args = parser.parse_args()
     with open(args.labels, encoding="utf-8-sig") as f, open(args.log, encoding="utf8") as g:
-        print(json.dumps(score(list(csv.DictReader(f)), json.load(g)), indent=2))
+        print(json.dumps(score(list(csv.DictReader(f)), json.load(g), args.start, args.duration), indent=2))

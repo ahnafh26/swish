@@ -43,3 +43,25 @@ def test_replay_clock_preserves_nonzero_start(monkeypatch):
     origin = []
     frames = list(playing([(2., None), (3., None)], origin))
     assert [t-origin[0] for t, _ in frames] == [2., 3.]
+
+
+def test_partial_annotation_uses_only_this_interval():
+    label = dict(id="a", kind="three", eligible="1", release=2, rim=3, result="IN")
+    log = dict(video_origin=100, shots=[
+        dict(release=t, lock={"call":"IN"}, lock_reported=t+.8) for t in [105, 112, 114]])
+    out = score([label], log, start=10, duration=4)
+    assert out["counts"]["right"] == 1
+    assert out["counts"]["unmatched_locks"] == 0
+    assert out["median_lead"] == pytest.approx(.2)
+    with pytest.raises(ValueError):
+        score([label, label], log)
+    with pytest.raises(ValueError):
+        score([label], log, duration=1)
+
+
+def test_suppressed_late_is_not_a_reported_call():
+    label = dict(id="a", kind="three", eligible="1", release=2, rim=3, result="IN")
+    log = dict(video_origin=100, shots=[dict(release=102, late=True)])
+    counts = score([label], log)["counts"]
+    assert counts["suppressed_late"] == 1
+    assert counts["locks"] == counts["late"] == 0

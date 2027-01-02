@@ -29,3 +29,9 @@ about one frame of uncertainty. The alley-oop dunk is excluded.
     ffmpeg -ss 98 -i clips/games/gemiy0LiVR0.mp4 -t 31 -vf fps=30000/1001,scale=1280:720:flags=area -an -c:v libx264 -preset ultrafast -crf 0 out/was_tor_98.mp4
     python live.py --video out/was_tor_98.mp4 --hide --log out/was_tor_98.json
     python scripts/score_game.py docs/was_tor_98.csv out/was_tor_98.json
+
+To use the same annotations against the complete video, add --start 98
+--duration 31 to the scorer. Only releases in that interval are included.
+A lock withheld because the model judged it too late is counted separately
+from a lock actually reported after contact. Review events near boundaries
+manually because the interval filter uses the estimated release time.
