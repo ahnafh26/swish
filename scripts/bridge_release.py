@@ -1,6 +1,7 @@
 """Development-only fallback when hand separation precedes a broken ball track."""
 from concurrent.futures import ProcessPoolExecutor
 import pickle
+import sys
 
 from replay import Engine, ROOT, record
 import numpy as np
@@ -41,6 +42,22 @@ class Bridge(Engine):
             self._try_shot(e, run)
 
 
+class MovingShooter(Engine):
+    """Shorten the stance history when a drive spans two different positions."""
+    def _stand(self, es, feet):
+        base = super()._stand(es, feet)
+        if len(es) < 8 or es[0]["t"] - es[-1]["t"] < .45:
+            return base
+        n = sum(es[0]["t"] - g["t"] <= .30 for g in es)
+        if n < 4:
+            return base
+        recent = super()._stand(es[:n], feet[:n])
+        # Only correct a substantial inward move, not a jump in place.
+        if np.linalg.norm(base) - np.linalg.norm(recent) > 1.25:
+            return recent
+        return base
+
+
 def trial(x):
     frames = record(x["path"])
     def replay(cls):
@@ -53,7 +70,7 @@ def trial(x):
         return [bool(matched), "release" in calls, bool(lock),
                 bool(lock and (lock["call"] == "IN") == bool(x["make"])),
                 len(eng.shots)-bool(matched), bool(eng.hints), bool(eng.shots)]
-    return replay(Engine), replay(Bridge)
+    return replay(Engine), replay(MovingShooter if "--drive" in sys.argv else Bridge)
 
 
 if __name__ == "__main__":
@@ -61,8 +78,9 @@ if __name__ == "__main__":
         shots = pickle.load(f)
     missed = [x for x in shots if "calls" not in x]
     controls = np.random.default_rng(33).choice([x for x in shots if "calls" in x], 120, replace=False)
-    with ProcessPoolExecutor(6) as pool:
+    name = "drive" if "--drive" in sys.argv else "bridge"
+    with ProcessPoolExecutor(5) as pool:
         for label, group in (("missed", missed), ("controls", controls)):
             pairs = np.array(list(pool.map(trial, group)))
             print(label, "match first lock correct extra hint track", pairs.sum(0).tolist(), flush=True)
-            np.savez(ROOT / f"data/bridge_{label}.npz", pairs=pairs, paths=[x["path"] for x in group])
+            np.savez(ROOT / f"data/{name}_{label}.npz", pairs=pairs, paths=[x["path"] for x in group])
