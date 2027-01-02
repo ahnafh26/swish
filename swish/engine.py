@@ -22,6 +22,7 @@ FAR = 0.13      # seconds of free flight wanted before believing a release
 NEAR = 0.06     # the same when the hands were seen letting go
 THREE = 5.9     # metres, feet nearer than this are not taken for a three
 CLOSE = 2.0     # metres, nearer than this it is mostly layups and dunks: followed, never called
+HAND = 2.8      # metres up, the ball when it leaves a jump shooter's hand
 LAST = 0.3      # seconds before the rim when a shot is locked whatever the chance
 
 SPOTS = 30      # camera solves remembered over cuts, the camera does not move in a game
@@ -513,6 +514,26 @@ class Engine:
         if best[0] < 40 + 4 * len(run):
             self._try_shot(e, run, *best[1:])
 
+    replace_feet = True
+
+    def _better_feet(self, e, run, feet, box, cost):
+        """Another place the shooter may stand, if the flight fits it clearly better.
+
+        A defender in front hides the feet or swaps places with the shooter. The ball
+        as it leaves the hand gives a second opinion: it is then about 2.8 m up."""
+        side, C, roll = self.view
+        g = self.h[run[0]]
+        d = cam.rays(self._poses([g]), roll, (g["ball"][:2] - self.rim_shift())[None])[0]
+        hand = (C + d * (HAND - C[2]) / min(d[2], -0.02))[:2]
+        tries = [hand, (feet + hand) / 2]
+        es, ft, _ = self._track_back(run[0], box)
+        k = [i for i, x in enumerate(es) if g["t"] - x["t"] < 0.3]
+        if k:
+            tries.append(self._stand([es[i] for i in k], [ft[i] for i in k]))
+        costs = [self._try_shot(e, run, 0.0, f, box, dry=True) or np.inf for f in tries]
+        i = int(np.argmin(costs))
+        return tries[i] if costs[i] < cost - 5 and np.hypot(*(tries[i] - feet)) > 0.5 else None
+
     def _try_shot(self, e, run, back=0.0, feet=None, box=None, dry=False):
         side, C, roll = self.view
         if any(self.h[k]["q"] is None for k in run):
@@ -552,6 +573,10 @@ class Engine:
             return False
         if dry:
             return fit.cost
+        if self.replace_feet and not back and box is not None and dist < THREE:      # it pulls threes in
+            other = self._better_feet(e, run, feet, box, fit.cost)
+            if other is not None:
+                return self._try_shot(e, run, 1e-9, other, box)
         # walk back to the frame where the path and the ball part ways
         k0 = run[0]
         for k in range(run[0] - 1, max(run[0] - 9, -1), -1):
