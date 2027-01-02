@@ -19,6 +19,7 @@ def test_late_duplicate_missed_and_unreported():
                                        shot(3,104), shot(5,None)])
     result = score(labels, log)
     c = result["counts"]
+    assert result["unmatched"] == [dict(release=1.1, call="IN", reported=True)]
     assert c["attempts"] == 4 and c["tracks"] == 3
     assert c["unmatched_locks"] == c["unreported_lock"] == c["late"] == 1
     assert c["locks"] == c["right"] == 1

@@ -94,8 +94,11 @@ def score(labels, log, start=0., duration=None):
                 detail["status"] = "right" if right else "wrong"
                 leads.append(lead)
         details.append(detail)
-    stats["unmatched_locks"] = sum(bool(x.get("lock")) for i,x in enumerate(shots) if i not in used)
-    return dict(counts=dict(stats), median_lead=median(leads) if leads else None, attempts=details)
+    extras = [dict(release=round(x["release"]-origin, 4), call=x["lock"]["call"],
+                   reported=x.get("lock_reported") is not None)
+              for i, x in enumerate(shots) if i not in used and x.get("lock")]
+    stats["unmatched_locks"] = len(extras)
+    return dict(counts=dict(stats), median_lead=median(leads) if leads else None, attempts=details, unmatched=extras)
 
 
 if __name__ == "__main__":
