@@ -440,3 +440,26 @@ All paired 95% game bootstrap intervals for changes per attempt include zero.
 These exploratory scores exclude 153 development attempts. The 73.4% result
 from train_twos.py used different thresholds and did not apply live routing.
 Keep the current model for the frozen production benchmark.
+
+### Occluded releases on development clips
+
+scripts/raised_arms.py independently resets the camera for each member of
+each pair. The difficult group comprises 138 previous unmatched attempts.
+The control group is 120 randomly selected previously matched attempts.
+A match is the last track within 2.5 m of the labeled shot distance.
+Extra tracks include other plays and cannot be treated as confirmed errors.
+
+| Group and variant | Matched | Locked | Correct | Extra tracks |
+|---|---:|---:|---:|---:|
+| Difficult, original | 1 | 1 | 1 | 64 |
+| Difficult, raised arms | 10 | 9 | 7 | 58 |
+| Difficult, alternate shooter | 3 | 3 | 3 | 65 |
+| Controls, original | 119 | 107 | 81 | 10 |
+| Controls, raised arms | 119 | 107 | 86 | 10 |
+| Controls, alternate shooter | 117 | 104 | 79 | 12 |
+
+The alternate shooter fallback lost control matches and added extra tracks.
+The raised-arm variant allows a ball near the top of a player box only within
+200 ms of a hand-release signal. It still rejects overlapping torsos.
+Run scripts/validate_arms.py for the larger chronological comparison. The
+enriched difficult group cannot estimate average live-game accuracy.
