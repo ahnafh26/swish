@@ -428,3 +428,15 @@ Of the 104 near-rim exclusions, 18 were officially at least 3 m away. In
 scripts/near_flight.py, requiring 0.8 s of predicted flight after observing
 at least 0.2 s of the shot would have called 40 of the 104, including 12 of
 the 18 longer shots. Only 22 of 40 were correct. Do not ship this override.
+
+### Mid-range candidates under live routing
+
+scripts/compare_twos.py --explore uses the same thresholds for all candidates
+and retains the three-point model when the estimated range is at least 5.9 m.
+On 1,391 development attempts with usable, retained tracks the original got
+908/1,284 locks right. The main candidate got 916/1,277, the loosely anchored
+candidate 910/1,278, and the tightly anchored candidate 918/1,283.
+All paired 95% game bootstrap intervals for changes per attempt include zero.
+These exploratory scores exclude 153 development attempts. The 73.4% result
+from train_twos.py used different thresholds and did not apply live routing.
+Keep the current model for the frozen production benchmark.

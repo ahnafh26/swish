@@ -11,12 +11,13 @@ from swish.engine import Engine, Shot, THREE
 from swish.model import Model
 
 
-def compare():
+def compare(suffix=""):
+    print("candidate", "held_on" + suffix)
     old = Model.load()
     e = Engine(bar=old.bars["80"], twos=True)
     with open(ROOT / "data/shots_twos.pkl", "rb") as f:
         clips = pickle.load(f)
-    data = np.load(ROOT / "data/twos_held_on.npz")
+    data = np.load(ROOT / f"data/twos_held_on{suffix}.npz")
     by_path = {x["path"]: x for x in clips}
     p, was, idx = data["p"], data["was"], data["i"]
     counts = {}
@@ -48,3 +49,6 @@ def compare():
 
 if __name__ == "__main__":
     compare()
+    if '--explore' in sys.argv:
+        compare('_loosely')
+        compare('_tightly')
