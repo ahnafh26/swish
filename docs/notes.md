@@ -542,3 +542,35 @@ scripts/negative_review.py creates out/negative_review.csv. Next review
 the ten flagged turnover or steal clips first, mark pass versus release
 and examine whether receiver-directed motion can reject lobs without losing
 floaters. Keep the frozen two-point holdout out of this work.
+
+### V8 morning review, Jan 2
+
+Run scripts/hand_intervals.py on data/hand_full.csv. In 10,000 paired
+resamples of 65 development games, first reads and locks each improved
+0.97 percentage points (95% percentile interval 0.44 to 1.55). Correct
+locks per attempt improved 1.30 points (0.56 to 2.07). These are clip
+matches without verified display deadlines. Keep HandOrigin experimental.
+
+After scripts/negative_review.py, run scripts/turnover_details.py once
+to create data/turnover_details.pkl, then scripts/pass_audit.py.
+Replaying ten flagged turnover/steal clips reproduced all 11 locks.
+Sampled frames around each estimated release showed mixed actions,
+including apparent jumpers (MIL-DAL 383) and traffic near the basket.
+Do not count all 11 as passes. There was no whistle adjudication.
+
+Using the latest fresh fit through lock, angle below 35 degrees flagged
+3/11 but cost 12/1290 development two-point locks including six correct.
+Absolute lateral error over 1.5 flagged zero and cost two locks. Several
+suspect tracks had only five observations and large fit errors. A post hoc
+rule (n <= 5 and RMS > 1.5) flagged 3/11 and cost zero development locks.
+Visual review showed a transition pass (MIN-PHX 294 at 5.60 s), perimeter
+ball movement (OKC-MIA 356 at 0.57 s) and a contested baseline possession
+(OKC-MIA 55 at 7.60 s). No clear jump release in those windows. Review
+frames after release were for interpretation only. Two flags share a game.
+
+Freeze this rule for a separate shadow check on annotated continuous
+possessions including threes and short shots. Measure whether waiting for
+another observation preserves timely locks. No independent validation yet.
+Only highlights were available for extended playback. Full-game recall,
+false calls per ten live minutes and on-release accuracy remain unverified.
+No live changes or frozen holdout runs. All 73 tests passed.
