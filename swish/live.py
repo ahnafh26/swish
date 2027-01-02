@@ -149,6 +149,7 @@ class Live:
         self.stop, self.lock, self.new = Event(), Lock(), Event()
         self.out = self.error = None
         self.count = dict(taken=0, skipped=0, done=0)
+        self.input_lag = []             # arrival versus source schedule
         self.lag = []                   # seconds from picture to answer
         self.dark = 0                   # black pictures in a row
         for f in (self._take, self._detect, self._follow):
@@ -188,6 +189,7 @@ class Live:
             t, n = self.clock.tick(at) if self.clock else (at, 0)
             if self.clock and self.clock.period < 0.022 and n % 2:
                 continue                # 60 a second is more than needed
+            self.input_lag.append(max(0., time.perf_counter() - at))
             self.count["taken"] += 1
             self.dark = self.dark + 1 if img[::20, ::20].max() < 12 else 0
             if img.shape[:2] != (H, W):

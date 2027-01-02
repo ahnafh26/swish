@@ -88,8 +88,16 @@ def main():
                 cv2.moveWindow("swish", u.GetSystemMetrics(0) + 25, 60)
     missed = []
     shown, hint, told, t0, black = None, None, set(), time.time(), False
+    next_status = t0 + 30
     while not live.stop.is_set() and not (a.seconds and time.time() - t0 > a.seconds):
         o = live.latest()
+        if time.time() >= next_status:
+            next_status = time.time() + 30
+            source_ms = 1000 * np.median(live.input_lag[-120:] or [0])
+            total_ms = 1000 * np.median(live.lag[-120:] or [0])
+            print(f"{live.count['done']} processed, input lag {source_ms:.0f} ms, total lag {total_ms:.0f} ms", flush=True)
+            if a.video and source_ms > 250:
+                print("Replay input behind schedule. Try a 720p H.264 copy before scoring timing.")
         if live.dark > 60 and not black:
             black = True
             print("the picture is black: this player does not allow its picture to be read")
@@ -163,7 +171,10 @@ def main():
                      seen=round(s.seen, 2), first=r(s.calls.get("release")), lock=r(s.calls.get("lock")),
                      zone=zone(s.dist), late=s.late, passed=s.passed, lost=s.lost, went=went[s.seen_made]) for s in live.eng.shots]
         with open(a.log, "w") as f:
-            json.dump(dict(video_origin=origin[0] if origin else None, pictures=n, source="replay" if a.video else "screen",
+            json.dump(dict(input_lag_median=float(np.median(live.input_lag)) if live.input_lag else None,
+                           input_lag_p95=float(np.quantile(live.input_lag, .95)) if live.input_lag else None,
+                           total_lag_p95=float(np.quantile(lag, .95)),
+                           video_origin=origin[0] if origin else None, pictures=n, source="replay" if a.video else "screen",
                            v7=a.v7, unconfirmed_release_times=candidates, marked_misses=missed, all_ranges=tally(live.eng.shots, True),
                            by_range=range_report(live.eng.shots), three_range=tally(live.eng.shots), behind=float(np.median(lag)), worst=float(np.quantile(lag, 0.99)), shots=rows), f, indent=1)
 
