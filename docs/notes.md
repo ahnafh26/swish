@@ -405,3 +405,12 @@ All scores are on development games left out of training, at the lock 0.3 s befo
 - A second opinion on where the shooter stands, from the ball as it leaves the hand. On 600 twos it took the locked
   calls from 70.2 to 73.0%, on 500 threes from 69.1 to 67.6%. Kept for shots placed inside three range only. On clips
   not used to choose that: twos 153 to 156 of 223, threes 641 of 913 to 644 of 915. A small gain.
+
+### Extra flight time on uncertain reads
+
+Run scripts/adaptive_lock.py against the development predictions. Waiting until
+0.15 s before the rim only for estimates within 15 points of 50% gave 1,956
+correct calls in 2,715 locks versus 1,940 in 2,722 locks across 2,723 shots.
+The paired 95% game bootstrap interval for the change in correct calls per
+attempt was -0.30 to +1.54 percentage points, before accounting for trying
+several margins. Keep the existing live deadline.
