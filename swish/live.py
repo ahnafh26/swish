@@ -102,11 +102,14 @@ def screen(monitor=1, window=None, area=None):
         control.stop()
 
 
-def playing(it):
+def playing(it, origin=None):
     """A video file at the speed it was filmed."""
     t0 = None
     for t, img in it:
-        t0 = time.perf_counter() - t if t0 is None else t0
+        if t0 is None:
+            t0 = time.perf_counter() - t
+            if origin is not None:
+                origin.append(t0)
         time.sleep(max(0.0, t0 + t - time.perf_counter()))
         yield t0 + t, img
 

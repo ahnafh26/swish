@@ -70,8 +70,10 @@ def main():
         raise SystemExit("--v7 uses its own three-point lock policy, omit --twos, --at-release and --sure")
     a.twos = not a.v7
     cv2.setNumThreads(4)
+    origin = []
+    published = {}
     if a.video:
-        live = Live(playing(ahead(frames(a.video))), a.sure, clock=False, at_release=a.at_release, twos=a.twos, selective=a.v7)
+        live = Live(playing(ahead(frames(a.video)), origin), a.sure, clock=False, at_release=a.at_release, twos=a.twos, selective=a.v7)
     else:
         area = tuple(map(int, a.area.split(","))) if a.area else None if a.window else pick(a.monitor)
         live = Live(screen(a.monitor, a.window, area), a.sure, at_release=a.at_release, twos=a.twos, selective=a.v7)
@@ -105,6 +107,7 @@ def main():
             for k, word in (("release", "first read"), ("lock", "LOCKED")):
                 if (not a.v7 or k == "lock") and k in s.calls and (id(s), k) not in told:
                     told.add((id(s), k))
+                    published[id(s), k] = time.perf_counter()
                     c = s.calls[k]
                     print(f"{now}  {s.dist / 0.3048:.0f} ft  {word} {c['call']}, {100 * c['p']:.0f}% to go in, "
                           f"{c['after']:.2f}s after release, {c.get('net_lead', c['left']):.2f}s before the rim")
@@ -154,11 +157,13 @@ def main():
         associated = {id(s.hint) for s in live.eng.shots if s.hint is not None}
         candidates = [round(h["t"], 3) for h in live.eng.hints if id(h) not in associated]
         r = lambda c: c and {k: round(float(v), 3) if isinstance(v, float) else v for k, v in c.items()}
-        rows = [dict(release=round(s.release, 2), feet=round(s.dist / 0.3048, 1), alert=s.hint and round(s.hint["t"], 2),
+        rows = [dict(release=round(s.release, 6),
+                     first_reported=published.get((id(s), "release")),
+                     lock_reported=published.get((id(s), "lock")), feet=round(s.dist / 0.3048, 1), alert=s.hint and round(s.hint["t"], 2),
                      seen=round(s.seen, 2), first=r(s.calls.get("release")), lock=r(s.calls.get("lock")),
                      zone=zone(s.dist), late=s.late, passed=s.passed, lost=s.lost, went=went[s.seen_made]) for s in live.eng.shots]
         with open(a.log, "w") as f:
-            json.dump(dict(pictures=n, source="replay" if a.video else "screen",
+            json.dump(dict(video_origin=origin[0] if origin else None, pictures=n, source="replay" if a.video else "screen",
                            v7=a.v7, unconfirmed_release_times=candidates, marked_misses=missed, all_ranges=tally(live.eng.shots, True),
                            by_range=range_report(live.eng.shots), three_range=tally(live.eng.shots), behind=float(np.median(lag)), worst=float(np.quantile(lag, 0.99)), shots=rows), f, indent=1)
 
