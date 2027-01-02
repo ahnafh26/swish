@@ -414,3 +414,17 @@ correct calls in 2,715 locks versus 1,940 in 2,722 locks across 2,723 shots.
 The paired 95% game bootstrap interval for the change in correct calls per
 attempt was -0.30 to +1.54 percentage points, before accounting for trying
 several margins. Keep the existing live deadline.
+
+### Mid-range development coverage
+
+Replay of all 1,544 development clips with the shipping model and position fix
+matched 1,406 attempts by distance. 72 had no track, 66 had no track within
+2.5 m of the recorded distance, 104 were placed inside 2 m and 12 had only a
+first read. The model locked 1,290 calls and got 911 right (70.6% of locks,
+59.0% of scheduled attempts). The 1,338 labels containing "jump" had 1,143
+first reads and 800 correct locks out of 1,133. These are clip metrics.
+
+Of the 104 near-rim exclusions, 18 were officially at least 3 m away. In
+scripts/near_flight.py, requiring 0.8 s of predicted flight after observing
+at least 0.2 s of the shot would have called 40 of the 104, including 12 of
+the 18 longer shots. Only 22 of 40 were correct. Do not ship this override.
