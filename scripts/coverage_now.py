@@ -11,10 +11,10 @@ from concurrent.futures import ProcessPoolExecutor
 from replay import ROOT, THREE, Engine, record
 
 
-def game(rows):
+def game(rows, engine_cls=Engine):
     spots, out = [], []
     for x in rows:
-        e = Engine.load(twos=True)
+        e = engine_cls.load(twos=True)
         e.spots.extend(spots)
         for f in record(x["path"]):
             e.feed(f)

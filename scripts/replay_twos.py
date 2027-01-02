@@ -25,10 +25,10 @@ def cached(split):
     return {g: sorted(v, key=lambda r: int(r["path"].split("/")[1][:-4])) for g, v in games.items()}
 
 
-def game(rows):
+def game(rows, engine_cls=Engine):
     spots, out = [], []
     for r in rows:
-        e = Engine.load(twos=True)
+        e = engine_cls.load(twos=True)
         e.spots.extend(spots)
         x = dict(path=r["path"], game=r["game"], make=int(r["make"]), kind=r["kind"], player=r["player"],
                  metres=float(np.hypot(float(r["x"]), float(r["y"]))) * 0.03048, err=None)
